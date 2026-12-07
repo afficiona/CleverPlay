@@ -1,0 +1,1250 @@
+/* ==========================================================================
+   CleverPlay design system: "Crimson" theme.
+   Near-black base, crimson accent, warm off-white text, steel greys.
+   Condensed display type, chamfered plates, diagonal hazard stripes.
+   ========================================================================== */
+
+:root {
+  /* Colour: base and surfaces */
+  --bg: #08080a;
+  --bg-2: #0e0f12;
+  --surface: #15161a;
+  --surface-2: #1b1c21;
+  --line: #24262c;
+  --line-2: #363941;
+
+  /* Colour: steel and text */
+  --steel: #7c818c;
+  --steel-2: #aeb3bc;
+  --text: #eae6dd;
+  --muted: #aeb3bc;
+
+  /* Colour: accent (crimson) */
+  --accent: #e3001b;
+  --secondary: #fded0e;
+  --accent-ink: #ffffff;
+
+  /* Type */
+  --font-display: 'Oxanium', 'Arial Narrow', sans-serif;
+  --font-ui: 'Oxanium', 'Arial Narrow', sans-serif;
+  --font-num: 'Space Mono', ui-monospace, monospace;
+  --fs-xs: 12px;
+  --fs-sm: 14px;
+  --fs-md: 16px;
+  --fs-lg: 20px;
+  --fs-xl: 26px;
+  --fs-2xl: 36px;
+
+  /* Spacing (4px base) */
+  --s1: 4px;
+  --s2: 8px;
+  --s3: 12px;
+  --s4: 16px;
+  --s5: 24px;
+  --s6: 32px;
+
+  /* Shape and depth */
+  --radius: 0;
+  --cut: 16px;
+  --cut-sm: 10px;
+  --plate: polygon(
+    0 0,
+    calc(100% - var(--cut)) 0,
+    100% var(--cut),
+    100% 100%,
+    var(--cut) 100%,
+    0 calc(100% - var(--cut))
+  );
+  --plate-sm: polygon(
+    0 0,
+    calc(100% - var(--cut-sm)) 0,
+    100% var(--cut-sm),
+    100% 100%,
+    var(--cut-sm) 100%,
+    0 calc(100% - var(--cut-sm))
+  );
+  --hazard: repeating-linear-gradient(-45deg, #e3001b 0 14px, #08080a 14px 28px);
+  --shadow: 0 24px 50px -20px rgba(0, 0, 0, 0.9);
+  --glow: 0 0 28px rgba(227, 0, 27, 0.6);
+
+  /* Motion */
+  --t: 0.25s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+/* ---- Base ---- */
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: var(--bg);
+  font-family: var(--font-ui);
+  font-size: var(--fs-md);
+  color: var(--text);
+  -webkit-font-smoothing: antialiased;
+}
+
+button,
+input,
+select {
+  font: inherit;
+}
+
+/* ---- Buttons: chamfered plates. Primary fills red and sweeps on hover. ---- */
+
+button {
+  position: relative;
+  overflow: hidden;
+  padding: 9px 18px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  font-family: var(--font-display);
+  font-size: var(--fs-md);
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  cursor: pointer;
+  clip-path: var(--plate-sm);
+  transition: background-color var(--t), color var(--t), border-color var(--t), box-shadow var(--t);
+}
+
+/* A light sweep across the button on hover. */
+button::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(100deg, transparent 30%, rgba(255, 255, 255, 0.14) 50%, transparent 70%);
+  transform: translateX(-120%);
+  pointer-events: none;
+}
+
+button:hover:not(:disabled) {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+  box-shadow: var(--glow);
+}
+
+button:hover:not(:disabled)::before {
+  transform: translateX(120%);
+  transition: transform 0.6s var(--t);
+}
+
+button:active:not(:disabled) {
+  background: #b80015;
+  border-color: #b80015;
+}
+
+button:focus-visible,
+input:focus-visible,
+select:focus-visible {
+  outline: 2px solid var(--steel-2);
+  outline-offset: 2px;
+}
+
+button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+/* Selected tool, or an on state. */
+button.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
+
+/* Destructive actions: outlined in crimson. */
+button.danger {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: transparent;
+}
+
+button.danger:hover:not(:disabled) {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+/* ---- Forms ---- */
+
+input,
+select {
+  padding: 7px 10px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius);
+  background: var(--bg);
+  color: var(--text);
+  transition: border-color var(--t), box-shadow var(--t);
+}
+
+input:focus,
+select:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(227, 0, 27, 0.18);
+  outline: none;
+}
+
+select option {
+  background: var(--surface);
+}
+
+input.small {
+  width: 64px;
+}
+
+input.share {
+  flex: 1;
+  min-width: 200px;
+  font-family: var(--font-num);
+  font-size: 13px;
+}
+
+label {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  flex-wrap: wrap;
+  font-family: var(--font-ui);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--steel-2);
+}
+
+/* ---- Play screen HUD ---- */
+
+.app {
+  position: relative;
+  width: 100vw;
+  height: 100vh;
+}
+
+.game {
+  position: absolute;
+  inset: 0;
+}
+
+.hud {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: start;
+  gap: var(--s3);
+  padding: var(--s4);
+  pointer-events: none;
+}
+
+/* A HUD readout: a dark plate with a crimson edge. */
+.hud > div {
+  width: fit-content;
+  padding: var(--s2) var(--s4);
+  background: rgba(8, 8, 10, 0.88);
+  border-left: 3px solid var(--accent);
+  clip-path: var(--plate-sm);
+  font-family: var(--font-display);
+  font-size: var(--fs-lg);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text);
+}
+
+.hud button {
+  pointer-events: auto;
+  background: rgba(8, 8, 10, 0.88);
+}
+
+.hud-left {
+  justify-self: start;
+}
+
+.hud-center {
+  justify-self: center;
+  text-align: center;
+}
+
+.subtitle {
+  font-family: var(--font-ui);
+  font-size: var(--fs-sm);
+  font-weight: 400;
+  letter-spacing: 0.02em;
+  text-transform: none;
+  color: var(--muted);
+}
+
+/* Button group needs no plate of its own. */
+.hud-right {
+  justify-self: end;
+  display: flex;
+  gap: var(--s2);
+  background: none !important;
+  border: none !important;
+  padding: 0 !important;
+  clip-path: none !important;
+}
+
+/* ---- Modal ---- */
+
+.overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(8, 8, 10, 0.82);
+  animation: fade-in var(--t);
+}
+
+.card {
+  position: relative;
+  min-width: 300px;
+  padding: var(--s6) var(--s6) var(--s5);
+  background: var(--surface);
+  border: 1px solid var(--accent);
+  box-shadow: var(--shadow);
+  clip-path: var(--plate);
+  text-align: center;
+  animation: rise-in var(--t);
+}
+
+.card h1 {
+  margin: 0 0 var(--s2);
+  font-family: var(--font-display);
+  font-size: var(--fs-2xl);
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--text);
+}
+
+.card p {
+  margin: 0 0 var(--s5);
+  color: var(--muted);
+}
+
+/* ---- Editor screen ---- */
+
+.editor {
+  display: grid;
+  grid-template-columns: 1fr;
+  grid-template-rows: auto 1fr;
+  height: 100vh;
+}
+
+/* Top navigation: dark bar with a diagonal hazard stripe along its base. */
+.topbar {
+  grid-column: 1 / -1;
+  position: relative;
+  z-index: 30;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s3);
+  align-items: center;
+  padding: var(--s2) var(--s4);
+  background: var(--bg-2);
+}
+
+.topbar::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 4px;
+  background: var(--hazard);
+  opacity: 0.85;
+}
+
+.topbar .spacer {
+  flex: 1;
+}
+
+.side {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  padding: var(--s3);
+  overflow-y: auto;
+  background: var(--surface);
+  border-left: 1px solid var(--line-2);
+}
+
+.palette h3,
+.panel h4 {
+  margin: var(--s1) 0;
+}
+
+/* Subheadings in panels: condensed caps in the secondary yellow, with a steel rule. */
+.panel h4 {
+  padding-bottom: var(--s1);
+  border-bottom: 1px solid var(--line-2);
+  font-family: var(--font-display);
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--secondary);
+}
+
+/* Floating tool palette over the canvas. */
+.palette {
+  position: absolute;
+  top: calc(var(--cell-y) * 1.5);
+  left: calc(var(--cell-x) * 1.5);
+  z-index: 20;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: var(--s1);
+  padding: var(--s1);
+  overflow: visible;
+  background: rgba(14, 15, 18, 0.94);
+  border: 1px solid var(--line-2);
+  box-shadow: var(--shadow);
+}
+
+/* Tool buttons: icon only; the name appears below on hover. */
+.palette .tool {
+  position: relative;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  padding: 0;
+  border: 1px solid transparent;
+  clip-path: none;
+  color: var(--steel-2);
+  background: transparent;
+}
+
+.palette .tool::before {
+  display: none;
+}
+
+.palette .tool:hover:not(:disabled) {
+  background: rgba(227, 0, 27, 0.14);
+  border-color: var(--accent);
+  color: var(--text);
+  box-shadow: none;
+}
+
+.palette .tool svg {
+  width: 24px;
+  height: 24px;
+  fill: currentColor;
+  transition: transform var(--t);
+}
+
+.palette .tool:hover svg {
+  transform: scale(1.08);
+}
+
+.palette .tool.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
+
+.palette .tool::after {
+  content: attr(data-name);
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 30;
+  white-space: nowrap;
+  padding: var(--s1) var(--s2);
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-family: var(--font-display);
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  opacity: 0;
+  transition: opacity var(--t);
+  pointer-events: none;
+}
+
+.palette .tool:hover::after {
+  opacity: 1;
+}
+
+/* Floating settings box, beside the selected object. */
+.float {
+  position: absolute;
+  z-index: 15;
+  animation: rise-in var(--t);
+}
+
+/* The scrolling sits inside the box, not on it: a scrolling layer left a stale white patch on the canvas. */
+.float-scroll {
+  height: 100%;
+  overflow-y: auto;
+  background: var(--surface);
+  border: 1px solid var(--line-2);
+  box-shadow: var(--shadow);
+  clip-path: var(--plate);
+}
+
+.float .panel {
+  margin-top: 0;
+}
+
+/* Delete icon shown on a multi-block selection, in its top-right corner. */
+.trash-in-place {
+  position: absolute;
+  z-index: 16;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  background: var(--bg);
+  border: 1px solid var(--accent);
+  border-radius: var(--radius);
+  color: var(--accent);
+  clip-path: none;
+  cursor: pointer;
+}
+
+.trash-in-place:hover {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+.trash-in-place svg {
+  width: 16px;
+  height: 16px;
+}
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  margin-top: var(--s2);
+  padding: var(--s3);
+  background: transparent;
+  border: none;
+}
+
+/* Config rows: the label on the left, its input on the right. */
+.panel label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s3);
+}
+
+/* The input or control sits on the right of its label. */
+.panel label > input,
+.panel label > select,
+.panel label > span + span {
+  margin-left: auto;
+}
+
+/* All the label and input rows of one settings box form a single section. */
+.panel .fields {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+}
+
+.panel .kind {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--fs-lg);
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--text);
+}
+
+.hint {
+  margin: 0;
+  font-size: var(--fs-sm);
+  color: var(--muted);
+}
+
+.hint.warn {
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.canvas-wrap {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* A short, quiet note at the bottom left. It fades out by itself. */
+.toast {
+  position: fixed;
+  left: var(--s4);
+  bottom: var(--s4);
+  z-index: 30;
+  padding: var(--s2) var(--s3);
+  background: rgba(14, 15, 18, 0.9);
+  border: 1px solid var(--line-2);
+  color: var(--muted);
+  font-size: var(--fs-sm);
+  pointer-events: none;
+  animation: fade-in var(--t);
+}
+
+/* Footer status strip. */
+.status {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 25;
+  display: flex;
+  gap: var(--s2);
+  align-items: center;
+  padding: var(--s2) var(--s4);
+  background: var(--bg-2);
+  border-top: 1px solid var(--line-2);
+  font-size: var(--fs-sm);
+  color: var(--muted);
+}
+
+/* Brand mark in the top bar. */
+.brand {
+  font-family: var(--font-display);
+  font-size: var(--fs-xl);
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text);
+  margin-right: var(--s2);
+}
+
+.brand-clever {
+  color: var(--secondary);
+}
+
+.brand-play {
+  color: var(--accent);
+}
+
+/* The white dot between the two words. */
+.brand-dot {
+  display: inline-block;
+  width: 0.28em;
+  height: 0.28em;
+  margin: 0 0.15em;
+  border-radius: 50%;
+  background: var(--text);
+  vertical-align: middle;
+}
+
+/* ---- Motion ---- */
+
+@keyframes fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes rise-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+/* ---- Responsive ---- */
+
+@media (max-width: 991.9px) {
+  .topbar {
+    padding: var(--s2) var(--s3);
+  }
+}
+
+@media (max-width: 767.9px) {
+  .hud {
+    grid-template-columns: 1fr;
+    gap: var(--s2);
+  }
+  .hud-left,
+  .hud-center,
+  .hud-right {
+    justify-self: start;
+  }
+  .card {
+    min-width: 0;
+    width: calc(100vw - 32px);
+    padding: var(--s5);
+  }
+}
+
+/* ---- Brand link (top bar and footer) ---- */
+
+a.brand {
+  color: var(--text);
+  text-decoration: none;
+}
+
+/* ==========================================================================
+   Landing page
+   ========================================================================== */
+
+.landing {
+  height: 100%;
+  overflow-y: auto;
+  background:
+    radial-gradient(ellipse at 75% 20%, rgba(227, 0, 27, 0.14), transparent 50%),
+    var(--bg);
+}
+
+.lp-nav {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s4);
+  padding: var(--s3) clamp(var(--s4), 6vw, 96px);
+  background: rgba(8, 8, 10, 0.92);
+  border-bottom: 1px solid var(--secondary);
+  backdrop-filter: blur(8px);
+}
+
+.lp-nav .brand {
+  font-size: var(--fs-xl);
+}
+
+.lp-links {
+  display: flex;
+  align-items: center;
+  gap: var(--s4);
+  flex-wrap: wrap;
+}
+
+.lp-links a:not(.lp-btn) {
+  font-family: var(--font-display);
+  font-size: var(--fs-md);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+  text-decoration: none;
+  transition: color var(--t);
+}
+
+.lp-links a:not(.lp-btn):hover {
+  color: var(--text);
+}
+
+/* Link-styled buttons share the button look. */
+.lp-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 9px 18px;
+  border: 1px solid var(--text);
+  background: transparent;
+  color: var(--text);
+  font-family: var(--font-display);
+  font-size: var(--fs-md);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  text-decoration: none;
+  clip-path: var(--plate-sm);
+  transition: background-color var(--t), color var(--t), border-color var(--t), box-shadow var(--t);
+}
+
+.lp-btn:hover,
+.lp-btn:focus-visible {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+  box-shadow: var(--glow);
+}
+
+/* The big call to action: the hero's main play button. */
+.lp-btn-xl {
+  padding: 13px 30px;
+  font-size: clamp(18px, 2vw, 22px);
+  letter-spacing: 0.08em;
+  background: transparent;
+  border-color: var(--text);
+  color: var(--text);
+}
+
+.lp-btn-xl:hover,
+.lp-btn-xl:focus-visible {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+  box-shadow: var(--glow);
+}
+
+.lp-btn-primary {
+  background: transparent;
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.lp-hero {
+  position: relative;
+  /* A soft sheen from the top left, fading to the page, with a faint warm glow low on the left. */
+  background:
+    radial-gradient(ellipse at 0% 100%, rgba(253, 237, 14, 0.05), transparent 55%),
+    linear-gradient(160deg, rgba(174, 179, 188, 0.07) 0%, rgba(8, 8, 10, 0) 45%, rgba(14, 15, 18, 0.6) 100%);
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  align-items: center;
+  gap: var(--s6);
+  /* A full screen with the nav (64px) on top of it; the rest of the page scrolls below. */
+  min-height: calc(100% - 64px);
+  padding: var(--s6) clamp(var(--s4), 6vw, 96px);
+  overflow: hidden;
+}
+
+.lp-eyebrow {
+  margin: 0 0 var(--s3);
+  font-family: var(--font-display);
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--secondary);
+}
+
+/* Hero buttons: outlined in colour, filled only on hover. "Build a level" is yellow, "Go play" is red. */
+.lp-hero .lp-btn-primary {
+  background: transparent;
+  border-color: var(--secondary);
+  color: var(--secondary);
+}
+
+.lp-hero .lp-btn-primary:hover,
+.lp-hero .lp-btn-primary:focus-visible {
+  background: var(--secondary);
+  border-color: var(--secondary);
+  color: var(--bg);
+}
+
+.lp-hero .lp-btn-xl {
+  background: transparent;
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.lp-hero .lp-btn-xl:hover,
+.lp-hero .lp-btn-xl:focus-visible {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+  box-shadow: var(--glow);
+}
+
+.lp-hero h1 {
+  margin: 0 0 var(--s4);
+  font-family: var(--font-display);
+  font-size: clamp(48px, 7.6vw, 108px);
+  font-weight: 800;
+  line-height: 0.92;
+  letter-spacing: 0.01em;
+  text-transform: uppercase;
+  color: var(--text);
+}
+
+.lp-lead {
+  max-width: 560px;
+  margin: 0 0 var(--s5);
+  font-size: var(--fs-lg);
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+.lp-cta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s3);
+  margin-top: 48px;
+}
+
+/* Hero art: a looping scene (see components/HeroStage.tsx). */
+.lp-hero-art {
+  position: relative;
+  height: 340px;
+}
+
+.lp-stage {
+  position: relative;
+  width: 100%;
+  height: 100%;
+}
+
+/* The hazard path grows in from the left as the character walks onto it. */
+.lp-stage-path {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 0;
+  height: 14px;
+  background: var(--hazard);
+}
+
+.lp-stage-spike {
+  position: absolute;
+  bottom: 14px;
+  height: 26px;
+  background: var(--accent);
+  clip-path: polygon(0 100%, 16.67% 0, 33.33% 100%, 50% 0, 66.67% 100%, 83.33% 0, 100% 100%); /* three spikes */
+  transform-origin: bottom center;
+}
+
+.lp-stage-door {
+  position: absolute;
+  bottom: 14px;
+  width: 56px;
+  height: 96px;
+  background: var(--bg-2);
+  border: 2px solid var(--secondary);
+  box-shadow: 0 0 24px rgba(253, 237, 14, 0.35);
+  transform-origin: bottom center;
+}
+
+.lp-stage-char {
+  position: absolute;
+  width: 128px;
+  height: 128px;
+  background-image: url('/sprites/adventurer-light.png');
+  background-size: 1024px 384px;
+  background-repeat: no-repeat;
+  image-rendering: pixelated;
+  transform: translateX(-50%);
+}
+
+
+/* Spinning axe in front of the door. It spins with the axe disc in the game. */
+.lp-stage-axe {
+  position: absolute;
+  bottom: 14px;
+  width: 64px;
+  height: 64px;
+  transform-origin: center;
+}
+
+.lp-stage-axe-disc {
+  width: 100%;
+  height: 100%;
+  background: var(--accent);
+  animation: lp-spin 0.3s linear infinite;
+}
+
+/* White square axle. It sits outside the spinning disc, so it stays still while the teeth turn. */
+.lp-stage-axe-axle {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 8px;
+  height: 8px;
+  background: #ffffff;
+  transform: translate(-50%, -50%);
+}
+
+@keyframes lp-spin {
+  to { transform: rotate(360deg); }
+}
+
+/* Red burst where the character is killed. */
+.lp-stage-burst {
+  position: absolute;
+  bottom: 60px;
+  width: 80px;
+  height: 80px;
+  border-radius: 50%;
+  background: radial-gradient(circle, var(--accent) 0 35%, transparent 70%);
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* "Build the trap." on its own line, a little smaller than the headline. */
+.lp-line-1 {
+  display: block;
+  font-size: 0.8em;
+}
+
+/* "Challenge friends." on its own line, with space above it. */
+.lp-line-2 {
+  display: block;
+  margin-top: 0.15em;
+  font-size: 0.5em;
+}
+
+/* Shown on phones only (see the phone rules below). */
+.lp-mobile-cta {
+  display: none;
+}
+
+/* The word "trap" in the hero headline. */
+.lp-accent {
+  color: var(--accent);
+}
+
+/* Diagonal hazard band along the bottom of the hero. */
+.lp-hazard {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 10px;
+  background: var(--hazard);
+}
+
+.lp-section {
+  padding: var(--s6) clamp(var(--s4), 6vw, 96px);
+}
+
+/* The levels heading sits 90px lower than the other sections, centred. */
+#levels {
+  padding-top: calc(var(--s6) + 90px);
+}
+
+#levels .lp-h2 {
+  text-align: center;
+}
+
+.lp-h2 {
+  margin: 0 0 var(--s5);
+  font-family: var(--font-display);
+  font-size: clamp(26px, 3.2vw, 42px);
+  font-weight: 800;
+  letter-spacing: 0.01em;
+  text-transform: uppercase;
+  color: var(--text);
+}
+
+.lp-num {
+  display: inline-block;
+  font-family: var(--font-num);
+  font-size: var(--fs-sm);
+  color: var(--secondary);
+}
+
+.lp-cards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--s4);
+}
+
+.lp-card {
+  padding: var(--s5);
+  background: var(--surface);
+  border: 1px solid var(--line-2);
+  clip-path: var(--plate);
+}
+
+.lp-card h3 {
+  margin: var(--s2) 0;
+  font-family: var(--font-display);
+  font-size: var(--fs-xl);
+  font-weight: 800;
+  text-transform: uppercase;
+  color: var(--text);
+}
+
+.lp-card p,
+.lp-level p {
+  margin: 0;
+  color: var(--muted);
+  line-height: 1.5;
+}
+
+.lp-levels {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: var(--s4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.lp-level {
+  position: relative;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s4);
+  padding: 0;
+  background: rgba(255, 248, 197, 0.1); /* a very light yellow, barely tinting the page */
+  border: 1px solid rgba(255, 248, 197, 0.1); /* same tint as the background */
+  transition: transform var(--t);
+}
+
+.lp-level:hover {
+  transform: translateY(-2px);
+}
+
+.lp-level {
+  cursor: pointer;
+}
+
+/* The invisible link over the whole card. */
+.lp-level > .lp-level-cover {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+}
+
+.lp-level > .lp-level-cover:focus-visible {
+  outline: 2px solid var(--secondary);
+  outline-offset: 2px;
+}
+
+/* The card's Play button lights up when the card is hovered or focused. */
+.lp-level:hover .lp-btn,
+.lp-level:focus-within .lp-btn {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+  box-shadow: var(--glow);
+}
+
+.lp-level h3 {
+  color: var(--accent);
+}
+
+.lp-level p {
+  color: var(--text);
+}
+
+/* Buttons on the cards: white, then yellow on hover. */
+.lp-level .lp-btn {
+  margin-top: auto; /* pushes the button to the bottom of the card, so all the buttons line up */
+}
+
+.lp-level p {
+  margin-bottom: var(--s4);
+}
+
+/* Animated picture of a level, at the top of its card. */
+.lp-thumb {
+  display: block;
+  width: 100%;
+  aspect-ratio: 8 / 5;
+  height: auto;
+  overflow: hidden;
+}
+
+.lp-level-body {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--s2);
+  flex: 1;
+  padding: 10px; /* text only; the thumbnail stays flush to the card edges */
+}
+
+/* Names always take two lines and sit on the second, so one-word and two-word names line up. */
+.lp-level h3 {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  min-height: 2.4em; /* two lines at line-height 1.2 */
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--fs-xl);
+  font-weight: 800;
+  line-height: 1.2;
+  text-transform: uppercase;
+}
+
+/* The single call to action under the levels, centred. */
+.lp-cta-centre {
+  display: flex;
+  justify-content: center;
+  padding: 164px 0 64px;
+}
+
+.lp-foot {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--s3);
+  padding: var(--s5) clamp(var(--s4), 6vw, 96px);
+  border-top: 1px solid var(--line-2);
+  font-size: var(--fs-sm);
+  color: var(--muted);
+}
+
+.lp-foot a {
+  color: var(--accent);
+  text-decoration: none;
+}
+
+
+@media (max-width: 991.9px) {
+  .lp-hero {
+    grid-template-columns: 1fr;
+    min-height: 0;
+    text-align: left;
+  }
+  .lp-hero-art {
+    height: 240px;
+  }
+  .lp-cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .lp-levels {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 767.9px) {
+  .lp-nav {
+    padding: var(--s3) var(--s4);
+  }
+  .lp-links a:not(.lp-btn) {
+    display: none;
+  }
+  .lp-cards,
+  .lp-levels {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .lp-cta {
+    margin-top: var(--s5);
+  }
+  /* Phones: no animation and no buttons, except the one hero button. */
+  .lp-cta,
+  .lp-hero-art,
+  .lp-links,
+  #levels,
+  .lp-cta-centre,
+  .lp-foot {
+    display: none;
+  }
+  .lp-mobile-cta {
+    display: inline-flex;
+    margin-top: var(--s5);
+  }
+}
