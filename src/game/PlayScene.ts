@@ -1,6 +1,9 @@
 import Phaser from 'phaser';
 import { bus, type GameState } from './bus';
 import {
+  collidesOf,
+  deadlyOf,
+  movementOf,
   KIND_LABELS,
   TILE,
   shownCell,
@@ -44,6 +47,8 @@ const AIR_REVERSE_ACCEL = 4000;
 const AIR_DECEL = 500;
 const AXE_RADIUS = 18;     // one cell across
 const AXE_HIT_RADIUS = 12;
+/** How far a deadly solid's danger zone reaches past its edges, so touching it counts. */
+const TOUCH_PX = 3;
 const SPIKE_HEIGHT = 12;   // px: the deadly part of a spike strip
 const COYOTE_MS = 90;      // jump still allowed briefly after leaving a ledge
 const JUMP_BUFFER_MS = 120; // jump pressed slightly early still counts
@@ -106,7 +111,8 @@ interface Piece {
   rect: Phaser.GameObjects.Rectangle | null;                      // solid: pushes and carries the character
   hazard: Phaser.GameObjects.Zone | Phaser.GameObjects.Arc | null; // touching it is deadly
   goal: Phaser.GameObjects.Zone | null;                           // touching it wins (the exit door)
-  gfx: Phaser.GameObjects.Graphics | null;                        // drawing for spikes and springs
+  gfx: Phaser.GameObjects.Graphics | null;                        // drawing: a solid's fill, spikes, springs
+  fill: number | null;                                            // a solid's colour, drawn by gfx
   image: Phaser.GameObjects.Image | null;                         // the exit door's picture
   spinner: Phaser.GameObjects.Container | null;                   // drawing for an axe
   on: boolean;                                                    // shown and physical right now
@@ -146,7 +152,14 @@ function clearMove(c: Piece) {
 
 /** Whether an object has any behaviour, so it is not just a plain block. */
 function hasBehaviour(b: Behaviour): boolean {
-  return b.initially === 'invisible' || b.should !== undefined || b.when !== undefined;
+  // Anything with its own settings is drawn and played as its own object, not merged into the plain blocks.
+  return (
+    b.initially === 'invisible' ||
+    b.collides === false ||
+    b.deadly === true ||
+    movementOf(b) !== null ||
+    b.when !== undefined
+  );
 }
 
 function approach(current: number, target: number, maxDelta: number): number {
@@ -322,7 +335,7 @@ export class PlayScene extends Phaser.Scene {
       name,
       behaviour,
       pieces: [],
-      max: (behaviour.cells ?? 1) * TILE,
+      max: (movementOf(behaviour)?.cells ?? 0) * TILE,
       p: 0,
       dir: 1,
       target: 0,
@@ -352,18 +365,36 @@ export class PlayScene extends Phaser.Scene {
       hazard: null,
       goal: null,
       gfx: null,
+      fill: null,
       image: null,
       spinner: null,
       on: false,
       ...noMove(),
       ...extra,
     });
-    const solid = (box: Box, color: number, alpha = 1): Piece => {
-      const rect = this.add.rectangle((box.l + box.r) / 2, (box.t + box.b) / 2, box.r - box.l, box.b - box.t, color, alpha);
+    // The object's settings: Collision decides whether it has a body the hero hits; Deadly whether touching it kills.
+    const settings = thing.behaviour;
+    const collides = collidesOf(settings, kind === 'door' ? 'block' : kind);
+    const deadly = deadlyOf(settings, kind === 'door' ? 'block' : kind);
+    // A body for the box, if it collides.
+    const body = (box: Box): Phaser.GameObjects.Rectangle | null => {
+      if (!collides) return null;
+      const rect = this.add.rectangle((box.l + box.r) / 2, (box.t + box.b) / 2, box.r - box.l, box.b - box.t, 0, 0);
       this.physics.add.existing(rect, true); // static body, moved by apply()
       this.solidRects.push(rect);
-      return piece(box, { rect });
+      return rect;
     };
+    // A danger zone over the box, if it is deadly.
+    const danger = (box: Box): Phaser.GameObjects.Zone | null => {
+      if (!deadly) return null;
+      const zone = this.add.zone((box.l + box.r) / 2, (box.t + box.b) / 2, box.r - box.l, box.b - box.t);
+      this.physics.add.existing(zone, true);
+      this.hazards.push(zone);
+      return zone;
+    };
+    // A solid is drawn by its gfx in its colour (no fill for springs, which draw their own bar).
+    const solid = (box: Box, fill: number | null): Piece =>
+      piece(box, { rect: body(box), fill, gfx: this.add.graphics(), hazard: danger(box) });
 
     switch (kind) {
       case 'block':
@@ -377,17 +408,14 @@ export class PlayScene extends Phaser.Scene {
         break;
       }
       case 'spikes': {
-        const zone = this.add.zone(cx, b - SPIKE_HEIGHT / 2, TILE, SPIKE_HEIGHT);
-        this.physics.add.existing(zone, true);
-        this.hazards.push(zone);
-        thing.pieces.push(piece({ l, t, r, b }, { hazard: zone, gfx: this.add.graphics() }));
+        // The spikes are the strip along the bottom of the cell; their body and danger cover that strip.
+        const strip = { l, t: b - SPIKE_HEIGHT, r, b };
+        thing.pieces.push(piece(strip, { rect: body(strip), hazard: danger(strip), gfx: this.add.graphics() }));
         break;
       }
       case 'spring': {
         // The bar is a thin solid along the bottom of the cell; landing on it launches the character.
-        const bar = solid({ l, t: b - 12, r, b: b - 6 }, COLORS.spring, 0);
-        bar.gfx = this.add.graphics();
-        thing.pieces.push(bar);
+        thing.pieces.push(solid({ l, t: b - 12, r, b: b - 6 }, null));
         break;
       }
       case 'door': {
@@ -403,14 +431,19 @@ export class PlayScene extends Phaser.Scene {
         break;
       }
       case 'axe': {
+        // The axe's body is the square around its disc; its danger is the disc itself.
         const g = this.add.graphics();
         drawAxe(g, 0, 0, AXE_RADIUS);
         const spinner = this.add.container(cx, cy, [g]);
         this.tweens.add({ targets: spinner, angle: 360, duration: 1100, repeat: -1 });
-        const hit = this.add.circle(cx, cy, AXE_HIT_RADIUS, 0x000000, 0);
-        this.physics.add.existing(hit, true);
-        this.hazards.push(hit);
-        thing.pieces.push(piece({ l, t, r, b }, { hazard: hit, spinner }));
+        const square = { l: cx - AXE_RADIUS, t: cy - AXE_RADIUS, r: cx + AXE_RADIUS, b: cy + AXE_RADIUS };
+        let hit: Phaser.GameObjects.Arc | null = null;
+        if (deadly) {
+          hit = this.add.circle(cx, cy, collides ? AXE_RADIUS : AXE_HIT_RADIUS, 0x000000, 0);
+          this.physics.add.existing(hit, true);
+          this.hazards.push(hit);
+        }
+        thing.pieces.push(piece(square, { rect: body(square), hazard: hit, spinner }));
         break;
       }
     }
@@ -421,9 +454,12 @@ export class PlayScene extends Phaser.Scene {
   /** Puts every piece of an object where its behaviour says, and shows or hides it. */
   private apply(thing: Thing) {
     thing.dirty = false;
-    const { should, how = 'right', cells, when } = thing.behaviour;
+    const movement = movementOf(thing.behaviour);
+    const should = movement?.should;
+    const how = movement?.how ?? 'right';
+    const when = thing.behaviour.when;
     const { boxes, gone } = placePieces(thing.pieces.map((p) => p.base), should, how, thing.p);
-    const removed = removesOutright(should, cells) && (!when || thing.fired);
+    const removed = movement !== null && removesOutright(should, movement.cells) && (!when || thing.fired);
     const on = thing.visible && !gone && !removed;
     for (const [i, piece] of thing.pieces.entries()) {
       const box = boxes[i];
@@ -443,17 +479,21 @@ export class PlayScene extends Phaser.Scene {
         setBodyOn(piece.rect, on);
       }
 
+      if (piece.spinner) {
+        // An axe keeps its size; it only moves.
+        const cx = (box.l + box.r) / 2;
+        const cy = (box.t + box.b) / 2;
+        piece.spinner.setPosition(cx, cy);
+        piece.spinner.setVisible(on);
+        if (piece.hazard) (piece.hazard.body as StaticBody).reset(cx, cy);
+      }
+
       if (piece.hazard) {
         setBodyOn(piece.hazard, on);
-        if (piece.spinner) {
-          // An axe keeps its size; it only moves.
-          const cx = (box.l + box.r) / 2;
-          const cy = (box.t + box.b) / 2;
-          piece.spinner.setPosition(cx, cy);
-          piece.spinner.setVisible(on);
-          (piece.hazard.body as StaticBody).reset(cx, cy);
-        } else {
-          setBox(piece.hazard as Phaser.GameObjects.Zone, box.l, box.b - SPIKE_HEIGHT, box.r - box.l, SPIKE_HEIGHT);
+        if (!piece.spinner) {
+          // A solid's danger zone reaches a little past its box, so touching it counts.
+          const pad = piece.rect ? TOUCH_PX : 0;
+          setBox(piece.hazard as Phaser.GameObjects.Zone, box.l - pad, box.t - pad, box.r - box.l + 2 * pad, box.b - box.t + 2 * pad);
         }
       }
 
@@ -468,6 +508,7 @@ export class PlayScene extends Phaser.Scene {
 
       if (piece.gfx) {
         piece.gfx.clear();
+        if (on && piece.fill !== null) piece.gfx.fillStyle(piece.fill).fillRect(box.l, box.t, box.r - box.l, box.b - box.t);
         if (on && piece.kind === 'spikes') drawSpikesAcross(piece.gfx, box.l, box.r, box.b);
         // A spring's bar sits 6px above its cell's bottom; its drawing starts at the cell's top.
         if (on && piece.kind === 'spring') drawSpring(piece.gfx, box.l, box.b + 6 - TILE, this.springLift);
@@ -480,7 +521,7 @@ export class PlayScene extends Phaser.Scene {
     for (const c of this.carriers) clearMove(c);
     for (const t of this.things) {
       const before = t.p;
-      const should = t.behaviour.should;
+      const should = movementOf(t.behaviour)?.should;
       if (t.wait > 0) {
         t.wait = Math.max(0, t.wait - dt); // waiting out its delay
       } else if (t.visible && should && should !== 'appear') {

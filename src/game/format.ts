@@ -38,11 +38,16 @@ export type Should = (typeof SHOULDS)[number];
 export const HOWS = ['left', 'right', 'up', 'down'] as const;
 export type How = (typeof HOWS)[number];
 
-/** How many cells an action goes by. */
-
-/** How fast an action runs. */
+/** How fast an action runs: 1 (slowest) to 6 (fastest). New objects start at 4. */
+export const SPEED_MIN = 1;
+export const SPEED_MAX = 6;
+export const SPEED_DEFAULT = 4;
+/** How many cells a new object moves by. 0 means it does not move. */
+export const CELLS_DEFAULT = 1;
+/** Older levels named their speed. Those names still play as they were made. */
 export const SPEEDS = ['slow', 'medium', 'fast'] as const;
-export type Speed = (typeof SPEEDS)[number];
+export type LegacySpeed = (typeof SPEEDS)[number];
+export type Speed = number | LegacySpeed;
 
 /** When: the character enters this zone, or jumps while inside it. */
 export interface Trigger {
@@ -51,18 +56,57 @@ export interface Trigger {
 }
 
 /**
- * The behaviour of an object or block group.
- * Initially: whether it is shown at the start. Should: what it does. How: which way.
- * Cells: how far. When: the trigger; without one, the action repeats on its own.
+ * The settings of an object or block group. The editor shows: Visibility (initially), Collision,
+ * Deadly, and Movement (how, cells, speed). should, delay and when come from older levels: they still
+ * play as they were made, but the editor does not show them.
  */
 export interface Behaviour {
-  initially: 'visible' | 'invisible';
-  should?: Should;
-  how?: How;
-  cells?: number;
-  speed?: Speed;
-  delay?: number; // seconds to wait before the action starts; default 0
-  when?: Trigger;
+  initially: 'visible' | 'invisible'; // Visibility: shown at the start or not
+  collides?: boolean; // Collision: on, the hero collides with it. Absent: the kind's default
+  deadly?: boolean; // Deadly: touching it kills the hero. Absent: the kind's default
+  how?: How; // Movement direction
+  cells?: number; // Movement distance in cells; 0 means it does not move
+  speed?: Speed; // Movement speed, 1 to 6
+  should?: Should; // older levels only
+  delay?: number; // older levels only: seconds to wait before the action starts
+  when?: Trigger; // the trigger that starts its movement; set with the Action tool
+}
+
+/** Whether a kind collides when a level does not say. Only older levels fall back to this; new objects collide. */
+export function defaultCollides(kind: ObstacleKind): boolean {
+  return kind !== 'spikes' && kind !== 'axe';
+}
+
+/** Whether a kind is deadly when the level does not say. */
+export function defaultDeadly(kind: ObstacleKind): boolean {
+  return kind === 'spikes' || kind === 'axe';
+}
+
+/** The settings a new object of this kind starts with. */
+export function newBehaviour(kind: ObstacleKind): Behaviour {
+  return {
+    initially: 'visible',
+    collides: true,
+    deadly: defaultDeadly(kind),
+  };
+}
+
+export function collidesOf(b: Behaviour, kind: ObstacleKind): boolean {
+  return b.collides ?? defaultCollides(kind);
+}
+
+export function deadlyOf(b: Behaviour, kind: ObstacleKind): boolean {
+  return b.deadly ?? defaultDeadly(kind);
+}
+
+/**
+ * What the object moves by, or null if it does not move. An older level's action wins.
+ * Otherwise the Movement settings move it back and forth: `cells` in direction `how`.
+ */
+export function movementOf(b: Behaviour): { should: Should; how: How; cells: number } | null {
+  if (b.should !== undefined) return { should: b.should, how: b.how ?? 'right', cells: b.cells ?? 1 };
+  if (b.cells !== undefined && b.cells > 0) return { should: 'move', how: b.how ?? 'up', cells: b.cells };
+  return null;
 }
 
 /** The actions an object kind can do. */
@@ -80,6 +124,14 @@ export interface Obstacle extends Cell, Behaviour {
   name?: string;
   lower?: boolean; // not blocks: drawn and played one cell below the cell it is placed on
   group?: string; // blocks only: the id of the block group this block belongs to
+  layer?: 2; // absent means layer 1. Layer 2 objects may share a cell with layer 1 ones; the game plays both alike.
+}
+
+/** The editor has two layers. Each one is separate when placing, erasing and selecting. */
+export type Layer = 1 | 2;
+
+export function layerOf(o: { layer?: unknown }): Layer {
+  return o.layer === 2 ? 2 : 1;
 }
 
 /** A named, rectangular area the editor draws. Triggers refer to zones by id. */
@@ -103,7 +155,7 @@ export interface Layout {
   start: Cell;
   door: Cell;
   doorBehaviour?: Behaviour; // the exit door's settings; absent means visible from the start, with no action
-  objects: Obstacle[]; // at most one object per cell
+  objects: Obstacle[]; // at most one object per cell and layer
   zones: Zone[];
   groups: BlockGroup[];
 }
@@ -116,9 +168,12 @@ export interface Level extends Layout {
 }
 
 /** What the editor's cursor does. */
-export type Tool = ObstacleKind | 'zone' | 'start' | 'door' | 'erase' | 'select';
+export type Tool = ObstacleKind | 'zone' | 'action' | 'start' | 'door' | 'erase' | 'select';
 
 export const cellKey = (x: number, y: number) => `${x},${y}`;
+
+/** The key an object is stored under: its cell, and its layer when that is not layer 1. */
+export const keyFor = (x: number, y: number, layer: Layer = 1) => (layer === 2 ? `${cellKey(x, y)}#2` : cellKey(x, y));
 
 /** The cell an object is drawn and played in: its own, or the one below if it is lowered. */
 export function shownCell(o: Cell & { lower?: boolean }): Cell {
@@ -169,14 +224,21 @@ function parseTrigger(raw: unknown): Trigger | undefined {
   return { zone: raw.zone.slice(0, 40), on: raw.on === 'jump' ? 'jump' : 'enter' };
 }
 
-function parseBehaviour(raw: Obj): Behaviour {
+export function parseBehaviour(raw: Obj): Behaviour {
   const b: Behaviour = { initially: raw.initially === 'invisible' ? 'invisible' : 'visible' };
+  if (typeof raw.collides === 'boolean') b.collides = raw.collides;
+  if (typeof raw.deadly === 'boolean') b.deadly = raw.deadly;
+  if ((HOWS as readonly unknown[]).includes(raw.how)) b.how = raw.how as How;
+  if (isInt(raw.cells)) b.cells = clamp(raw.cells, 0, MAX_CELLS);
+  if (isInt(raw.speed)) b.speed = clamp(raw.speed, SPEED_MIN, SPEED_MAX);
+  else if ((SPEEDS as readonly unknown[]).includes(raw.speed)) b.speed = raw.speed as LegacySpeed;
   if ((SHOULDS as readonly unknown[]).includes(raw.should)) {
+    // An older level's action, with its own direction and cells.
     b.should = raw.should as Should;
     b.how = (HOWS as readonly unknown[]).includes(raw.how) ? (raw.how as How) : 'right';
     // Collapse may take 0 cells (it goes to nothing at once). Disappear takes no cells at all.
     if (b.should !== 'disappear') b.cells = isInt(raw.cells) ? Math.max(b.should === 'collapse' ? 0 : 1, raw.cells) : 1;
-    b.speed = (SPEEDS as readonly unknown[]).includes(raw.speed) ? (raw.speed as Speed) : 'medium';
+    if (b.speed === undefined) b.speed = 'medium';
   }
   if (typeof raw.delay === 'number' && Number.isFinite(raw.delay) && raw.delay > 0) {
     b.delay = Math.round(clamp(raw.delay, 0, 60) * 10) / 10;
@@ -184,6 +246,25 @@ function parseBehaviour(raw: Obj): Behaviour {
   const when = parseTrigger(raw.when);
   if (when) b.when = when;
   return b;
+}
+
+/** The most cells an action may go by, as written in the editor's panel. */
+export const MAX_CELLS = 10;
+
+/**
+ * Turns the AI's suggested settings into a behaviour the editor accepts. Unknown or out-of-range
+ * values are dropped or clamped by parseBehaviour.
+ */
+export function behaviourFromAi(raw: unknown): Behaviour | null {
+  if (!isObj(raw)) return null;
+  return parseBehaviour({
+    initially: raw.initially,
+    collides: raw.collides,
+    deadly: raw.deadly,
+    how: raw.how ?? undefined,
+    cells: typeof raw.cells === 'number' ? Math.round(raw.cells) : undefined,
+    speed: typeof raw.speed === 'number' ? Math.round(raw.speed) : undefined,
+  });
 }
 
 /** Validates the exit door's settings. Same rules as an object's, so the editor can share one panel. */
@@ -204,9 +285,10 @@ export function parseObstacle(raw: unknown): Obstacle | null {
 
   if (kind === 'block' && typeof raw.group === 'string' && raw.group) {
     // A grouped block belongs to its group, which carries the behaviour.
-    return { ...cell, kind, group: raw.group.slice(0, 40), initially: 'visible' };
+    return { ...cell, kind, group: raw.group.slice(0, 40), initially: 'visible', ...(raw.layer === 2 ? { layer: 2 as const } : {}) };
   }
   const obstacle: Obstacle = { ...cell, kind, ...parseBehaviour(raw) };
+  if (raw.layer === 2) obstacle.layer = 2;
   const name = parseName(raw.name);
   if (name) obstacle.name = name;
   if (raw.lower === true && cell.y + 1 < GRID_ROWS) obstacle.lower = true;
@@ -247,7 +329,7 @@ export function parseLayout(raw: unknown): Layout | null {
   const byCell = new Map<string, Obstacle>();
   for (const item of raw.objects.slice(0, GRID_COLS * GRID_ROWS)) {
     const o = parseObstacle(item);
-    if (o) byCell.set(cellKey(o.x, o.y), o);
+    if (o) byCell.set(keyFor(o.x, o.y, layerOf(o)), o);
   }
 
   const zones: Zone[] = [];

@@ -11,10 +11,14 @@ import {
   inPlay,
   WORLD_H,
   WORLD_W,
-  cellKey,
+  keyFor,
+  layerOf,
+  type Layer,
   parseBlockGroup,
   parseDoorBehaviour,
   parseObstacle,
+  movementOf,
+  newBehaviour,
   type Behaviour,
   type BlockGroup,
   type Cell,
@@ -34,6 +38,9 @@ const CELL_BOX = (c: Cell): Box => ({ l: c.x * TILE, t: c.y * TILE, r: c.x * TIL
 const DRAGGABLE = new Set<Tool>(['block', 'spikes', 'erase']);
 
 /** What the editor has selected, as reported to the UI. */
+/** Blocks with movement settings applied: a darker shade, so they stand out on the editor canvas. */
+const SETTINGS_SOLID = 0x202329;
+
 export type Selection =
   | { type: 'object'; obstacle: Obstacle }
   | { type: 'zone'; zone: Zone }
@@ -86,7 +93,7 @@ function newId(prefix: string): string {
 
 /** Whether an object or group has behaviour, so it is drawn faintly with its end state. */
 function hasBehaviour(b: Behaviour): boolean {
-  return b.initially === 'invisible' || b.should !== undefined || b.when !== undefined;
+  return b.initially === 'invisible' || movementOf(b) !== null || b.when !== undefined;
 }
 
 /**
@@ -119,11 +126,18 @@ function dashedRect(g: Phaser.GameObjects.Graphics, x: number, y: number, w: num
   edge(x, y + h, x, y);
 }
 
+/** Only a layer 2 object carries its layer; layer 1 is the default and is left out. */
+function layerField(o: Obstacle): { layer?: 2 } {
+  return layerOf(o) === 2 ? { layer: 2 } : {};
+}
+
 export class EditorScene extends Phaser.Scene {
   private readonly initial: Layout;
   private readonly initialTool: Tool;
 
   private items = new Map<string, Obstacle>();
+  // The layer the editor places, erases and selects in. Layer 1 by default.
+  private activeLayer: Layer = 1;
   private zones: Zone[] = [];
   private groups: BlockGroup[] = [];
   private start: Cell = { x: 0, y: 0 };
@@ -133,6 +147,8 @@ export class EditorScene extends Phaser.Scene {
   private selected: SelectedRef = null;
   private connections = new Map<string, Link>();
   private zoneDrag: Box2 | null = null;
+  // The Action tool: the trigger chosen first, waiting for the object it moves. Null while waiting for a trigger.
+  private actionTrigger: string | null = null;
   private marquee: Marquee | null = null;
   private lastKey: string | null = null;
   // Undo and redo: each entry is a whole layout, as JSON.
@@ -158,7 +174,9 @@ export class EditorScene extends Phaser.Scene {
   }
 
   create() {
-    this.items = new Map(this.initial.objects.map((o) => [cellKey(o.x, o.y), o]));
+    this.items = new Map(this.initial.objects.map((o) => [keyFor(o.x, o.y, layerOf(o)), o]));
+    this.activeLayer = 1;
+    bus.emit('layer', 1);
     this.zones = this.initial.zones.map((z) => ({ ...z }));
     this.groups = this.initial.groups.map((g) => ({ ...g }));
     this.start = { ...this.initial.start };
@@ -204,6 +222,11 @@ export class EditorScene extends Phaser.Scene {
     this.input.mouse?.disableContextMenu();
     this.input.on('pointerdown', (p: Phaser.Input.Pointer) => {
       this.lastKey = null;
+      if (this.tool === 'action') {
+        this.pickForAction(p);
+        this.showCursor(p);
+        return;
+      }
       this.paint(p, true);
       this.showCursor(p);
     });
@@ -231,6 +254,8 @@ export class EditorScene extends Phaser.Scene {
     bus.on('ungroupSelected', this.ungroupSelected);
     bus.on('deleteSelected', this.deleteSelected);
     bus.on('clearAll', this.clearAll);
+    bus.on('deselect', this.deselect);
+    bus.on('toggleLayer', this.toggleLayer);
     // Unsubscribe when the scene goes away. Phaser does not always emit SHUTDOWN when the game is destroyed,
     // so DESTROY is handled too; otherwise a remounted editor would call into this dead scene.
     const unsubscribe = () => {
@@ -244,6 +269,8 @@ export class EditorScene extends Phaser.Scene {
       bus.off('ungroupSelected', this.ungroupSelected);
       bus.off('deleteSelected', this.deleteSelected);
       bus.off('clearAll', this.clearAll);
+      bus.off('deselect', this.deselect);
+      bus.off('toggleLayer', this.toggleLayer);
       this.input.keyboard?.off('keydown', this.onKey);
     };
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, unsubscribe);
@@ -294,6 +321,8 @@ export class EditorScene extends Phaser.Scene {
     this.tool = tool;
     this.zoneDrag = null;
     this.marquee = null;
+    this.actionTrigger = null;
+    if (tool === 'action') bus.emit('actionStep', 'Click a trigger first.');
     if (tool !== 'select' && this.selected !== null) {
       this.selected = null;
       this.commit();
@@ -309,6 +338,20 @@ export class EditorScene extends Phaser.Scene {
     const next = parseObstacle({ ...current, ...patch });
     if (!next) return;
     this.items.set(key, next);
+    this.commit();
+  };
+
+  /** Switches between layer 1 and layer 2. Objects on the other layer stay where they are, drawn faintly. */
+  private toggleLayer = () => {
+    this.activeLayer = this.activeLayer === 1 ? 2 : 1;
+    bus.emit('layer', this.activeLayer);
+    this.commit();
+  };
+
+  /** Closes the settings box (Escape). */
+  private deselect = () => {
+    if (!this.selected) return;
+    this.selected = null;
     this.commit();
   };
 
@@ -349,7 +392,7 @@ export class EditorScene extends Phaser.Scene {
     const id = newId('g');
     for (const k of keys) {
       const o = this.items.get(k);
-      if (o) this.items.set(k, { kind: 'block', x: o.x, y: o.y, group: id, initially: 'visible' });
+      if (o) this.items.set(k, { kind: 'block', x: o.x, y: o.y, ...layerField(o), group: id, initially: 'visible' });
     }
     const trimmed = name.trim().slice(0, 20);
     const group: BlockGroup = { id, name: trimmed || this.nextGroupName(), initially: 'visible' };
@@ -363,7 +406,7 @@ export class EditorScene extends Phaser.Scene {
     if (this.selected?.type !== 'group') return;
     const id = this.selected.id;
     for (const [k, o] of this.items) {
-      if (o.group === id) this.items.set(k, { kind: 'block', x: o.x, y: o.y, initially: 'visible' });
+      if (o.group === id) this.items.set(k, { kind: 'block', x: o.x, y: o.y, ...layerField(o), initially: 'visible' });
     }
     this.selected = null;
     this.commit();
@@ -437,7 +480,7 @@ export class EditorScene extends Phaser.Scene {
   private nextZoneName(): string {
     return this.nextName(
       this.zones.map((z) => z.name),
-      'Zone',
+      'Trigger',
       this.zones.length,
     );
   }
@@ -485,14 +528,22 @@ export class EditorScene extends Phaser.Scene {
 
   /** A new object, with its defaults filled in the same way as a loaded one. */
   private makeObstacle(cell: Cell): Obstacle {
-    const raw: Record<string, unknown> = { kind: this.tool, x: cell.x, y: cell.y };
+    const kind = this.tool === 'select' || this.tool === 'zone' || this.tool === 'action' || this.tool === 'start' || this.tool === 'door' || this.tool === 'erase' ? 'block' : this.tool;
+    const raw: Record<string, unknown> = {
+      ...newBehaviour(kind),
+      kind,
+      x: cell.x,
+      y: cell.y,
+      ...(this.activeLayer === 2 ? { layer: 2 } : {}),
+    };
     return parseObstacle(raw) ?? { kind: 'block', x: cell.x, y: cell.y, initially: 'visible' };
   }
 
   private paint(p: Phaser.Input.Pointer, fresh: boolean) {
+    if (this.tool === 'action') return; // the Action tool only picks, it never paints
     const cell = this.cellAt(p);
     if (!cell) return;
-    const key = cellKey(cell.x, cell.y);
+    const key = keyFor(cell.x, cell.y, this.activeLayer);
     const erase = p.rightButtonDown() || this.tool === 'erase';
 
     if (this.tool === 'zone' && !erase) {
@@ -535,7 +586,8 @@ export class EditorScene extends Phaser.Scene {
       if (other.x === cell.x && other.y === cell.y) return;
       if (this.tool === 'start') this.start = cell;
       else this.door = cell;
-      this.items.delete(key);
+      this.items.delete(keyFor(cell.x, cell.y, 1));
+      this.items.delete(keyFor(cell.x, cell.y, 2));
     } else if (!this.isSpecial(cell)) {
       this.items.set(key, this.makeObstacle(cell));
     } else {
@@ -545,17 +597,66 @@ export class EditorScene extends Phaser.Scene {
     this.commit();
   }
 
-  /** The key of the object shown on a cell: one placed there, or one lowered into it from above. */
-  private keyAt(c: Cell): string | undefined {
-    const own = cellKey(c.x, c.y);
+  /**
+   * The Action tool: first a trigger, then the object or block group it moves. When the hero enters the trigger,
+   * the object's movement starts. Several actions can be made in a row; Esc ends the tool.
+   */
+  private pickForAction(p: Phaser.Input.Pointer) {
+    const cell = this.cellAt(p);
+    if (!cell) return;
+    if (this.actionTrigger === null) {
+      const zone = this.zoneAt(cell);
+      if (!zone) {
+        bus.emit('actionStep', 'Click a trigger first. Esc cancels.');
+        return;
+      }
+      this.actionTrigger = zone.id;
+      bus.emit('actionStep', `Trigger "${zone.name}" chosen. Now click the object it should move.`);
+      return;
+    }
+
+    const key = this.pickKey(cell);
+    const o = key !== undefined ? this.items.get(key) : undefined;
+    if (!o || key === undefined) {
+      bus.emit('actionStep', 'Click an object or a block group. Esc cancels.');
+      return;
+    }
+    const when = { zone: this.actionTrigger, on: 'enter' as const };
+    if (o.group !== undefined) {
+      const group = this.groups.find((g) => g.id === o.group);
+      if (group) this.groups = this.groups.map((g) => (g.id === group.id ? (parseBlockGroup({ ...group, when }) ?? g) : g));
+    } else {
+      const next = parseObstacle({ ...o, when });
+      if (next) this.items.set(key, next);
+    }
+    this.actionTrigger = null;
+    this.commit();
+    const moves = movementOf(o.group !== undefined ? (this.groups.find((g) => g.id === o.group) ?? o) : o) !== null;
+    bus.emit(
+      'actionStep',
+      moves
+        ? 'Action set. Click a trigger for the next action, or press Esc.'
+        : 'Action set, but this object does not move yet. Give it a distance in its settings.',
+    );
+  }
+
+  /** The key of the object shown on a cell in a layer: one placed there, or one lowered into it from above. */
+  private keyAt(c: Cell, layer: Layer = this.activeLayer): string | undefined {
+    const own = keyFor(c.x, c.y, layer);
     if (this.items.has(own)) return own;
-    const above = cellKey(c.x, c.y - 1);
+    const above = keyFor(c.x, c.y - 1, layer);
     return this.items.get(above)?.lower ? above : undefined;
+  }
+
+  /** Picks an object for selecting: the active layer first, then the other layer. */
+  private pickKey(c: Cell): string | undefined {
+    const other: Layer = this.activeLayer === 1 ? 2 : 1;
+    return this.keyAt(c) ?? this.keyAt(c, other);
   }
 
   /** A plain click: select the object, its group, or the zone under the cell. */
   private selectAt(cell: Cell) {
-    const key = this.keyAt(cell);
+    const key = this.pickKey(cell);
     const o = key !== undefined ? this.items.get(key) : undefined;
     if (o?.group) {
       this.selected = { type: 'group', id: o.group };
@@ -585,13 +686,13 @@ export class EditorScene extends Phaser.Scene {
     if (!m) return;
     const b = boxRect(m);
     if (b.w === 1 && b.h === 1) {
-      const key = cellKey(b.x, b.y);
+      const key = keyFor(b.x, b.y, this.activeLayer);
       if (m.add && this.items.get(key)?.kind === 'block') this.toggleInSelection(key);
       else this.selectAt({ x: b.x, y: b.y });
       return;
     }
     const inBox = [...this.items.entries()]
-      .filter(([, o]) => o.kind === 'block' && o.x >= b.x && o.x < b.x + b.w && o.y >= b.y && o.y < b.y + b.h)
+      .filter(([, o]) => o.kind === 'block' && layerOf(o) === this.activeLayer && o.x >= b.x && o.x < b.x + b.w && o.y >= b.y && o.y < b.y + b.h)
       .map(([k]) => k);
     const previous = m.add && this.selected?.type === 'multi' ? this.selected.keys : [];
     const keys = [...new Set([...previous, ...inBox])];
@@ -818,13 +919,18 @@ export class EditorScene extends Phaser.Scene {
     for (const [key, o] of this.items) {
       if (o.group !== undefined) continue; // drawn with their group below
       const focused = key === focusKey;
-      const faint = o.initially === 'invisible';
-      this.drawObstacle(focused ? focusLayer : faint ? ghost : g, o);
+      const faint = o.initially === 'invisible' || layerOf(o) !== this.activeLayer;
+      const layer = focused ? focusLayer : faint ? ghost : g;
+      this.drawObstacle(layer, o);
+      if (movementOf(o) !== null) {
+        const c = shownCell(o);
+        this.drawGear(layer, (c.x + 0.5) * TILE, (c.y + 0.5) * TILE);
+      }
       if (hasBehaviour(o)) {
         const link = this.drawEndState(focused ? focusLayer : ghost, [CELL_BOX(shownCell(o))], o);
         if (link) this.connections.set(`o:${key}`, link);
       }
-      this.drawTrigger(o, focused ? focusLayer : ghost);
+      this.drawTrigger(o);
     }
 
     // Groups: their blocks, and a faint picture of where they end up, and their name.
@@ -833,18 +939,23 @@ export class EditorScene extends Phaser.Scene {
         .map((k) => this.items.get(k))
         .filter((o): o is Obstacle => o !== undefined);
       if (members.length === 0) continue;
-      const faint = group.initially === 'invisible';
+      const faint = group.initially === 'invisible' || (members.length > 0 && layerOf(members[0]) !== this.activeLayer);
       const focused = group.id === focusGroup;
       const layer = focused ? focusLayer : faint ? ghost : g;
       for (const o of members) {
-        layer.fillStyle(COLORS.solid, faint && !focused ? 0.5 : 1).fillRect(o.x * TILE, o.y * TILE, TILE, TILE);
+        layer.fillStyle(movementOf(group) !== null ? SETTINGS_SOLID : COLORS.solid, faint && !focused ? 0.5 : 1).fillRect(o.x * TILE, o.y * TILE, TILE, TILE);
         // The end state is drawn once for the whole group, below.
+      }
+      if (movementOf(group) !== null) {
+        const mx = (Math.min(...members.map((o) => o.x)) + Math.max(...members.map((o) => o.x)) + 1) / 2;
+        const my = (Math.min(...members.map((o) => o.y)) + Math.max(...members.map((o) => o.y)) + 1) / 2;
+        this.drawGear(layer, mx * TILE, my * TILE);
       }
       if (hasBehaviour(group)) {
         const link = this.drawEndState(focused ? focusLayer : ghost, members.map(CELL_BOX), group);
         if (link) this.connections.set(`g:${group.id}`, link);
       }
-      if (group.when) this.drawLine(focused ? focusLayer : ghost, members[0], group.when.zone);
+      if (group.when?.zone) this.drawLine(members[0], group.when.zone);
 
       const ax = Math.min(...members.map((o) => o.x));
       const ay = Math.min(...members.map((o) => o.y));
@@ -873,7 +984,7 @@ export class EditorScene extends Phaser.Scene {
       const link = this.drawEndState(focusDoor ? focusLayer : ghost, [doorBox], this.doorBehaviour);
       if (link) this.connections.set('door', link);
     }
-    if (this.doorBehaviour.when) this.drawLine(focusDoor ? focusLayer : ghost, this.door, this.doorBehaviour.when.zone);
+    if (this.doorBehaviour.when?.zone) this.drawLine(this.door, this.doorBehaviour.when.zone);
 
     // Selection outlines.
     const sel = this.selected;
@@ -918,8 +1029,9 @@ export class EditorScene extends Phaser.Scene {
 
   /** Where an object or block ends up when its action has run its full length. */
   private drawEndState(g: Phaser.GameObjects.Graphics, bases: Box[], b: Behaviour): Link | null {
-    if (!b.should || b.should === 'appear' || removesOutright(b.should, b.cells)) return null;
-    const { boxes, gone } = placePieces(bases, b.should, b.how ?? 'right', (b.cells ?? 1) * TILE);
+    const m = movementOf(b);
+    if (!m || m.should === 'appear' || removesOutright(m.should, m.cells)) return null;
+    const { boxes, gone } = placePieces(bases, m.should, m.how, m.cells * TILE);
     if (gone) return null;
     // The centre of the object itself (for a block group, of all its blocks together).
     const from: Point = {
@@ -936,20 +1048,30 @@ export class EditorScene extends Phaser.Scene {
     return { from, ends };
   }
 
-  /** A faint line from an object to the zone that triggers it. */
-  private drawTrigger(o: Obstacle, layer: Phaser.GameObjects.Graphics) {
-    if (o.when) this.drawLine(layer, shownCell(o), o.when.zone);
+  /** A line from an object to the trigger that starts it, drawn in full colour so the link is easy to see. */
+  private drawTrigger(o: Obstacle) {
+    if (o.when?.zone) this.drawLine(shownCell(o), o.when.zone);
   }
 
-  private drawLine(g: Phaser.GameObjects.Graphics, o: Cell, zoneId: string) {
+  /** A small cog at the centre of an object (or block group): it marks one that has movement set. */
+  private drawGear(g: Phaser.GameObjects.Graphics, cx: number, cy: number) {
+    g.fillStyle(COLORS.player, 1).fillCircle(cx, cy, 8);
+    for (let i = 0; i < 8; i++) {
+      const a = (i * Math.PI) / 4;
+      g.fillCircle(cx + Math.cos(a) * 8, cy + Math.sin(a) * 8, 2.4);
+    }
+    g.fillStyle(0x000000, 1).fillCircle(cx, cy, 2.8);
+  }
+
+  private drawLine(o: Cell, zoneId: string) {
     const zone = this.zones.find((z) => z.id === zoneId);
     if (!zone) return;
-    g.lineStyle(1, COLORS.player, 0.8).lineBetween(
-      o.x * TILE + TILE / 2,
-      o.y * TILE + TILE / 2,
-      (zone.x + zone.w / 2) * TILE,
-      (zone.y + zone.h / 2) * TILE,
-    );
+    const from = { x: o.x * TILE + TILE / 2, y: o.y * TILE + TILE / 2 };
+    const to = { x: (zone.x + zone.w / 2) * TILE, y: (zone.y + zone.h / 2) * TILE };
+    const g = this.objGfx;
+    g.lineStyle(2, COLORS.player, 0.9).lineBetween(from.x, from.y, to.x, to.y);
+    g.fillStyle(COLORS.player, 0.9).fillCircle(from.x, from.y, 4);
+    g.fillStyle(COLORS.player, 0.9).fillCircle(to.x, to.y, 4);
   }
 
   private outlineCell(g: Phaser.GameObjects.Graphics, key: string) {
@@ -965,7 +1087,7 @@ export class EditorScene extends Phaser.Scene {
     const y = c.y * TILE;
     switch (o.kind) {
       case 'block':
-        g.fillStyle(COLORS.solid).fillRect(x, y, TILE, TILE);
+        g.fillStyle(movementOf(o) !== null ? SETTINGS_SOLID : COLORS.solid).fillRect(x, y, TILE, TILE);
         break;
       case 'spikes':
         drawSpikes(g, x, y);

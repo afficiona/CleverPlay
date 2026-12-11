@@ -3,22 +3,28 @@ import { PhaserHost } from '../components/PhaserHost';
 import { bus } from '../game/bus';
 import { PRESETS } from '../game/presets';
 import {
-  KIND_LABELS,
+  CELLS_DEFAULT,
   GRID_ROWS,
+  KIND_LABELS,
+  MAX_CELLS,
+  SPEED_DEFAULT,
+  SPEED_MAX,
+  SPEED_MIN,
   TILE,
-  SHOULDS,
+  collidesOf,
+  deadlyOf,
   defaultLayout,
   encodeLevel,
+  movementOf,
   parseLayout,
-  shouldsFor,
   type Behaviour,
   type BlockGroup,
   type How,
+  type Layer,
   type Layout,
   type Level,
   type Obstacle,
-  type Should,
-  type Speed,
+  type ObstacleKind,
   type Tool,
   type Zone,
 } from '../game/format';
@@ -55,7 +61,8 @@ interface SavedLevel {
 /** A change to an object's or group's settings. */
 type BehaviourPatch = Partial<Behaviour> & { name?: string; lower?: boolean };
 
-type Axis = 'h' | 'v';
+/** Arrow icons point up; this turns each one to its direction. */
+const ARROW_TURN: Record<How, number> = { up: 0, right: 90, down: 180, left: 270 };
 
 /** Icons drawn on a 24 × 24 grid. Each tool's name shows on hover. */
 const TOOLS: { tool: Tool; label: string; icon: ReactNode }[] = [
@@ -66,8 +73,20 @@ const TOOLS: { tool: Tool; label: string; icon: ReactNode }[] = [
   },
   {
     tool: 'zone',
-    label: 'Zone (drag to draw)',
-    icon: <rect x="3" y="3" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeDasharray="4 3" />,
+    label: 'Trigger (drag to draw)',
+    // A thunder bolt: the trigger's area is drawn by dragging.
+    icon: <path d="M13.5 2 4 14h7l-1.5 8L20 10h-7z" />,
+  },
+  {
+    tool: 'action',
+    label: 'Action: click a trigger, then the object it moves',
+    icon: (
+      <>
+        <circle cx="5" cy="5" r="3" />
+        <path d="M7.5 7.5 16 16" fill="none" stroke="currentColor" strokeWidth="2" />
+        <rect x="14" y="14" width="7" height="7" />
+      </>
+    ),
   },
   { tool: 'block', label: 'Block', icon: <rect x="3" y="3" width="18" height="18" /> },
   { tool: 'spikes', label: 'Spikes', icon: <path d="M1 21 5 9l4 12zm7 0 4-12 4 12zm7 0 4-12 4 12z" /> },
@@ -122,38 +141,6 @@ const TRASH_ICON = (
   />
 );
 
-const SHOULD_LABELS: Record<Should, string> = {
-  expand: 'Expand',
-  collapse: 'Collapse',
-  move: 'Move',
-  bounce: 'Move bounce',
-  diminish: 'Diminish',
-  appear: 'Appear',
-  disappear: 'Disappear',
-};
-
-const SHOULD_HINTS: Record<Should, string> = {
-  expand: 'Grows outward; the edge opposite the chosen side stays put.',
-  collapse: 'Shrinks inward and disappears once no size is left. At 0 cells it goes to nothing at once.',
-  diminish: 'Shrinks inward, but never disappears.',
-  move: 'Slides in the chosen direction.',
-  bounce: 'Slides in the chosen direction, waits 0.3 seconds, then slides back.',
-  appear: 'Shows up. Usually paired with Initially: Invisible.',
-  disappear: 'Removed at once. No cells needed.',
-};
-
-const SPEED_LABELS: Record<Speed, string> = { slow: 'Slow', medium: 'Medium', fast: 'Fast' };
-
-const HOW_OPTIONS: Record<Axis, { value: How; label: string }[]> = {
-  h: [
-    { value: 'left', label: 'Left' },
-    { value: 'right', label: 'Right' },
-  ],
-  v: [
-    { value: 'up', label: 'Up' },
-    { value: 'down', label: 'Down' },
-  ],
-};
 
 function loadDraft(): Layout {
   try {
@@ -297,6 +284,37 @@ export function Editor({ notice }: { notice?: string }) {
   useEffect(() => {
     bus.emit('tool', tool);
   }, [tool]);
+
+  // The scene says which layer it is on, and the toolbar button shows it.
+  const [layer, setLayer] = useState<Layer>(1);
+  useEffect(() => {
+    bus.on('layer', setLayer);
+    return () => {
+      bus.off('layer', setLayer);
+    };
+  }, []);
+
+  // The Action tool tells the user what to click next.
+  useEffect(() => {
+    const show = (text: string) => setToast({ text, id: Date.now() });
+    bus.on('actionStep', show);
+    return () => {
+      bus.off('actionStep', show);
+    };
+  }, []);
+
+  // Escape closes the settings box and puts the cursor back on Select. A field being typed in loses focus first.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      const active = document.activeElement as HTMLElement | null;
+      if (active && ['INPUT', 'TEXTAREA', 'SELECT'].includes(active.tagName)) active.blur();
+      setTool('select');
+      bus.emit('deselect');
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
   const openLayout = (layout: Layout, levelName: string, levelAuthor: string, id: string | null) => {
     layoutRef.current = layout;
@@ -482,6 +500,15 @@ export function Editor({ notice }: { notice?: string }) {
               </svg>
             </button>
           ))}
+          <button
+            type="button"
+            className="tool layer-toggle"
+            onClick={() => bus.emit('toggleLayer')}
+            title={`Layer ${layer}. Click to switch to layer ${layer === 1 ? 2 : 1}. Objects on the two layers can share a cell.`}
+            aria-label={`Layer ${layer}, switch to layer ${layer === 1 ? 2 : 1}`}
+          >
+            L{layer}
+          </button>
         </aside>
         {selection && anchor && (
           <div className="float" style={floatStyle(cell)}>
@@ -549,9 +576,9 @@ function selectionPanel(
       return (
         <BehaviourPanel
           heading="Exit door"
+          kind="block"
           behaviour={selection.behaviour}
-          shouldOptions={[...SHOULDS]}
-          zones={zones}
+          visibilityOnly
           patch={patchDoor}
         />
       );
@@ -565,11 +592,13 @@ function IntInput({
   min,
   max,
   onChange,
+  className = "small",
 }: {
   value: number;
   min: number;
   max?: number;
   onChange: (n: number) => void;
+  className?: string;
 }) {
   return (
     <input
@@ -577,7 +606,7 @@ function IntInput({
       min={min}
       max={max}
       value={value}
-      className="small"
+      className={className}
       onChange={(e) => {
         const n = Number(e.target.value);
         if (Number.isInteger(n)) onChange(Math.max(min, max === undefined ? n : Math.min(max, n)));
@@ -586,184 +615,205 @@ function IntInput({
   );
 }
 
+/** A toggle: the label on the left, On or Off on the right. */
+function Switch({ label, hint, on, onChange }: { label: string; hint: string; on: boolean; onChange: (on: boolean) => void }) {
+  return (
+    <div className="switch-row">
+      <div>
+        <span>{label}</span>
+        <p className="hint">{hint}</p>
+      </div>
+      <button type="button" role="switch" aria-checked={on} className={`switch${on ? ' on' : ''}`} onClick={() => onChange(!on)}>
+        {on ? 'On' : 'Off'}
+      </button>
+    </div>
+  );
+}
+
 /**
- * The settings box for the selected object or block group, in the same order every time:
- * Initially, Should, How, By how much, When, Delay. Each label sits on the left, its input on the right.
+ * The settings box for the selected object, block group or exit door. Changes apply as they are set.
+ * Properties: Visibility, Collision, Deadly. Movement: hidden until set. Distance (cells), Direction, Speed 1 to 6.
  */
 function BehaviourPanel({
   heading,
   note,
+  kind,
   behaviour: b,
-  shouldOptions,
-  zones,
+  visibilityOnly = false,
+  triggerName,
   patch,
   children,
 }: {
   heading: string;
   note?: string;
+  kind: ObstacleKind;
   behaviour: Behaviour;
-  shouldOptions: Should[];
-  zones: Zone[];
+  visibilityOnly?: boolean;
+  /** The trigger that starts this object's movement, if it has one. */
+  triggerName?: string;
   patch: (p: BehaviourPatch) => void;
   children?: ReactNode;
 }) {
-  const should = b.should;
-  const how: How = b.how ?? 'right';
-  const axis: Axis = how === 'left' || how === 'right' ? 'h' : 'v';
-  const hasAction = should !== undefined && should !== 'appear' && should !== 'disappear';
-  const whenOn = b.when !== undefined;
-
-  const setShould = (value: string) => {
-    if (value === '') patch({ should: undefined, how: undefined, cells: undefined });
-    else if (value === 'disappear') patch({ should: 'disappear', how: undefined, cells: undefined });
-    else patch({ should: value as Should, how: b.how ?? 'right', cells: b.cells ?? 1 });
-  };
-
-  const setAxis = (next: Axis) => patch({ how: next === 'h' ? 'right' : 'up' });
-
-  const setWhen = (mode: '' | 'enter' | 'jump') => {
-    if (mode === '') patch({ when: undefined });
-    else patch({ when: { zone: b.when?.zone ?? zones[0]?.id ?? '', on: mode } });
-  };
+  const move = movementOf(b);
+  const moving = move !== null;
+  const distance = move?.cells ?? CELLS_DEFAULT;
+  const direction: How = move?.how ?? 'up';
+  const speed = typeof b.speed === 'number' ? b.speed : SPEED_DEFAULT;
+  // Movement is set with the Movement settings. An older level's action is replaced when they are changed.
+  const patchMovement = (p: BehaviourPatch) => patch({ ...p, should: undefined });
+  const removeMovement = () => patch({ should: undefined, how: undefined, cells: undefined, speed: undefined });
 
   return (
     <div className="panel">
       <h4>{heading}</h4>
       {note && <p className="kind">{note}</p>}
-      <div className="fields">
-        <label>
-          <span>Initially</span>
-          <select value={b.initially} onChange={(e) => patch({ initially: e.target.value as Behaviour['initially'] })}>
-            <option value="visible">Visible</option>
-            <option value="invisible">Invisible</option>
-          </select>
-        </label>
 
-        <label>
-          <span>Should</span>
-          <select value={should ?? ''} onChange={(e) => setShould(e.target.value)}>
-            <option value="">Nothing</option>
-            {shouldOptions.map((s) => (
-              <option key={s} value={s}>
-                {SHOULD_LABELS[s]}
-              </option>
-            ))}
-          </select>
-        </label>
-        {should && <p className="hint">{SHOULD_HINTS[should]}</p>}
-
-        {hasAction && (
-          <>
-            <label>
-              <span>Direction</span>
-              <select value={axis} onChange={(e) => setAxis(e.target.value as Axis)}>
-                <option value="h">Horizontally</option>
-                <option value="v">Vertically</option>
-              </select>
-            </label>
-            <label>
-              <span>Side</span>
-              <select value={how} onChange={(e) => patch({ how: e.target.value as How })}>
-                {HOW_OPTIONS[axis].map((o) => (
-                  <option key={o.value} value={o.value}>
-                    {o.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              <span>By how much</span>
-              <span>
-                <IntInput value={b.cells ?? 1} min={should === 'collapse' ? 0 : 1} onChange={(n) => patch({ cells: n })} /> cells
-              </span>
-            </label>
-            <label>
-              <span>Speed</span>
-              <select value={b.speed ?? 'medium'} onChange={(e) => patch({ speed: e.target.value as Speed })}>
-                {(['slow', 'medium', 'fast'] as Speed[]).map((s) => (
-                  <option key={s} value={s}>
-                    {SPEED_LABELS[s]}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </>
-        )}
-
-        <label>
-          <span>When</span>
-          <select
-            value={whenOn ? (b.when?.on === 'jump' ? 'jump' : 'enter') : ''}
-            disabled={zones.length === 0 && !whenOn}
-            onChange={(e) => setWhen(e.target.value as '' | 'enter' | 'jump')}
-          >
-            <option value="">Acts on its own</option>
-            <option value="enter">Enters a zone</option>
-            <option value="jump">Jumps in a zone</option>
-          </select>
-        </label>
-        {whenOn && (
-          <label>
-            <span>Zone</span>
-            <select value={b.when?.zone} onChange={(e) => patch({ when: { zone: e.target.value, on: b.when?.on } })}>
-              {zones.map((z) => (
-                <option key={z.id} value={z.id}>
-                  {z.name}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
-        {zones.length === 0 && <p className="hint">Draw a zone first (Zone tool) to trigger this.</p>}
-
-        <label>
-          <span>Delay</span>
+      {b.when && (
+        <div className="trigger-row">
           <span>
-            <input
-              type="number"
-              min={0}
-              max={60}
-              step={0.5}
-              value={b.delay ?? 0}
-              className="small"
-              onChange={(e) => {
-                const n = Number(e.target.value);
-                if (Number.isFinite(n)) patch({ delay: Math.min(60, Math.max(0, n)) });
-              }}
-            />{' '}
-            seconds
+            Starts when the hero enters <strong>{triggerName ?? 'a missing trigger'}</strong>
           </span>
-        </label>
-      </div>
-      {!whenOn && hasAction && <p className="hint">Without a trigger it repeats on its own.</p>}
-      {!whenOn && b.initially === 'invisible' && <p className="hint">Invisible with no trigger, it never shows.</p>}
+          <button type="button" onClick={() => patch({ when: undefined })}>
+            Remove
+          </button>
+        </div>
+      )}
+
+      <h5 className="section-title">Properties</h5>
+      <Switch
+        label="Visibility"
+        hint="On: shown from the start."
+        on={b.initially === 'visible'}
+        onChange={(on) => patch({ initially: on ? 'visible' : 'invisible' })}
+      />
+      {!visibilityOnly && (
+        <>
+          <Switch
+            label="Collision"
+            hint="On: the hero collides with it."
+            on={collidesOf(b, kind)}
+            onChange={(on) => patch({ collides: on })}
+          />
+          <Switch label="Deadly" hint="On: touching it kills the hero." on={deadlyOf(b, kind)} onChange={(on) => patch({ deadly: on })} />
+        </>
+      )}
+
+      {!visibilityOnly && moving && (
+        <>
+          <div className="movement-head">
+            <h5 className="section-title">Movement</h5>
+            <button
+              type="button"
+              className="icon-btn"
+              aria-label="Remove movement"
+              title="Remove all movement settings"
+              onClick={removeMovement}
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M6 6 L18 18 M18 6 L6 18" />
+              </svg>
+            </button>
+          </div>
+          <div className="mv-rows">
+            <div className="mv-row">
+              <span className="mv-label">Distance</span>
+              <span className="mv-stepper">
+                <button
+                  type="button"
+                  className="mv-step"
+                  aria-label="Fewer cells"
+                  disabled={distance <= 1}
+                  onClick={() => patchMovement({ cells: Math.max(1, distance - 1), how: direction })}
+                >
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M15 5 L8 12 L15 19" />
+                  </svg>
+                </button>
+                <IntInput
+                  value={distance}
+                  min={1}
+                  max={MAX_CELLS}
+                  className="mv-number"
+                  onChange={(n) => patchMovement({ cells: n, how: direction })}
+                />
+                <button
+                  type="button"
+                  className="mv-step"
+                  aria-label="More cells"
+                  disabled={distance >= MAX_CELLS}
+                  onClick={() => patchMovement({ cells: Math.min(MAX_CELLS, distance + 1), how: direction })}
+                >
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M9 5 L16 12 L9 19" />
+                  </svg>
+                </button>
+              </span>
+            </div>
+
+            <div className="mv-row">
+              <span className="mv-label">Direction</span>
+              <span className="mv-dirs" role="group" aria-label="Direction">
+                {(["up", "down", "left", "right"] as How[]).map((dir) => (
+                  <button
+                    key={dir}
+                    type="button"
+                    className={`mv-dir${direction === dir ? " on" : ""}`}
+                    aria-pressed={direction === dir}
+                    aria-label={`Direction ${dir}`}
+                    onClick={() => patchMovement({ how: dir })}
+                  >
+                    <svg viewBox="0 0 24 24" aria-hidden="true" style={{ transform: `rotate(${ARROW_TURN[dir]}deg)` }}>
+                      <path d="M12 4 L21 17 L3 17 Z" />
+                    </svg>
+                  </button>
+                ))}
+              </span>
+            </div>
+
+            <div className="mv-row">
+              <span className="mv-label" id="speed-label">Speed</span>
+              <span className="mv-speed">
+                <input
+                  type="range"
+                  className="mv-slider"
+                  min={SPEED_MIN}
+                  max={SPEED_MAX}
+                  step={1}
+                  value={speed}
+                  aria-labelledby="speed-label"
+                  onChange={(e) => patchMovement({ speed: Number(e.target.value) })}
+                />
+                <span className="mv-value">{speed}</span>
+              </span>
+            </div>
+          </div>
+        </>
+      )}
 
       {children}
+
+      {!visibilityOnly && !moving && (
+        <button type="button" className="movement-add" onClick={() => patchMovement({ cells: CELLS_DEFAULT, how: 'up', speed: SPEED_DEFAULT })}>
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M3 12 H17 M13 8 L17 12 L13 16" />
+          </svg>
+          Movement
+        </button>
+      )}
     </div>
   );
 }
 
-function ObjectPanel({
-  obstacle: o,
-  zones,
-  patch,
-}: {
-  obstacle: Obstacle;
-  zones: Zone[];
-  patch: (p: BehaviourPatch) => void;
-}) {
+
+function ObjectPanel({ obstacle: o, zones, patch }: { obstacle: Obstacle; zones: Zone[]; patch: (p: BehaviourPatch) => void }) {
   return (
     <BehaviourPanel
       heading={KIND_LABELS[o.kind]}
+      kind={o.kind}
       behaviour={o}
-      shouldOptions={shouldsFor(o.kind)}
-      zones={zones}
+      triggerName={o.when ? zones.find((z) => z.id === o.when?.zone)?.name : undefined}
       patch={patch}
-    >
-      <button className="danger" onClick={() => bus.emit('deleteSelected')}>
-        Delete
-      </button>
-    </BehaviourPanel>
+    />
   );
 }
 
@@ -782,15 +832,12 @@ function GroupPanel({
     <BehaviourPanel
       heading="Block group"
       note={`${cells} blocks`}
+      kind="block"
       behaviour={group}
-      shouldOptions={[...SHOULDS]}
-      zones={zones}
+      triggerName={group.when ? zones.find((z) => z.id === group.when?.zone)?.name : undefined}
       patch={patch}
     >
       <button onClick={() => bus.emit('ungroupSelected')}>Ungroup</button>
-      <button className="danger" onClick={() => bus.emit('deleteSelected')}>
-        Delete blocks
-      </button>
     </BehaviourPanel>
   );
 }
@@ -815,15 +862,15 @@ function MultiPanel({ count }: { count: number }) {
 function ZonePanel({ zone, patch }: { zone: Zone; patch: (p: { name?: string }) => void }) {
   return (
     <div className="panel">
-      <h4>Zone</h4>
+      <h4>Trigger</h4>
       <label>
         Name <input value={zone.name} maxLength={20} onChange={(e) => patch({ name: e.target.value })} />
       </label>
       <p className="hint">
-        {zone.w} × {zone.h} tiles. Select an object and choose this zone under When.
+        {zone.w} × {zone.h} tiles. Use the Action tool: click this trigger, then the object it should move.
       </p>
       <button className="danger" onClick={() => bus.emit('deleteSelected')}>
-        Delete zone
+        Delete trigger
       </button>
     </div>
   );

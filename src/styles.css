@@ -585,6 +585,35 @@ label {
   font-weight: 700;
 }
 
+/* Plain-words config box above the settings fields. */
+.ai-config {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+}
+
+.ai-config textarea {
+  width: 100%;
+  resize: vertical;
+  font: inherit;
+  font-size: var(--fs-sm);
+  padding: var(--s2);
+  border-radius: 6px;
+  border: 1px solid var(--muted);
+  background: var(--panel, transparent);
+  color: var(--text);
+  box-sizing: border-box;
+}
+
+.ai-config button {
+  align-self: flex-end;
+}
+
+.hint.ai-error {
+  color: var(--accent);
+  font-weight: 700;
+}
+
 .canvas-wrap {
   position: relative;
   min-width: 0;
@@ -1247,4 +1276,258 @@ a.brand {
     display: inline-flex;
     margin-top: var(--s5);
   }
+}
+
+/* Object settings: Properties (switches), Movement (distance, arrow pad, speed 1 to 6). */
+.section-title {
+  margin: var(--s3) 0 var(--s2);
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: var(--fs-xs);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.switch-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--s3);
+  padding: var(--s2) 0;
+  border-bottom: 1px solid var(--line-2);
+}
+
+.switch-row > div {
+  min-width: 0;
+}
+
+.switch-row .hint {
+  margin: 2px 0 0;
+}
+
+.switch {
+  flex: none;
+  min-width: 56px;
+  padding: var(--s1) var(--s2);
+  background: var(--bg);
+  border: 1px solid var(--muted);
+  color: var(--muted);
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: var(--fs-xs);
+  text-transform: uppercase;
+  cursor: pointer;
+  clip-path: none;
+}
+
+.switch.on {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+/* Movement rows: each has its label on the left and its control on the right. */
+.mv-rows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  margin: var(--s2) 0;
+}
+
+.mv-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s2);
+  padding: var(--s2);
+  background: var(--bg);
+  border: 1px solid var(--line-2);
+}
+
+.mv-label {
+  flex: none;
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: var(--fs-xs);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+/* Distance: the number between two chevrons. */
+.mv-stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s1);
+}
+
+.mv-step,
+.mv-dir {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  background: var(--bg);
+  border: 1px solid var(--muted);
+  color: var(--text);
+  cursor: pointer;
+  clip-path: none;
+}
+
+.mv-step:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.mv-step svg,
+.mv-dir svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.mv-dir svg {
+  fill: currentColor;
+  stroke: none;
+}
+
+.mv-number {
+  width: 52px;
+  text-align: center;
+  font-family: var(--font-display);
+  font-weight: 800;
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+
+/* The browser spin arrows are hidden: the chevrons do that job. */
+.mv-number::-webkit-outer-spin-button,
+.mv-number::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+/* Direction: the four arrows in one line. */
+.mv-dirs {
+  display: inline-flex;
+  gap: var(--s1);
+}
+
+.mv-dir.on {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
+
+/* Speed: the slider, with its value on the right. */
+.mv-speed {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s2);
+  flex: 1;
+  justify-content: flex-end;
+}
+
+.mv-slider {
+  flex: 1;
+  min-width: 80px;
+  max-width: 150px;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.mv-value {
+  width: 20px;
+  text-align: right;
+  font-family: var(--font-display);
+  font-weight: 800;
+}
+
+.trigger-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s2);
+  margin: var(--s2) 0;
+  padding: var(--s2);
+  border: 1px solid var(--accent);
+  font-size: var(--fs-sm);
+}
+
+.trigger-row button {
+  flex: none;
+}
+
+/* The Movement heading, with its remove cross on the right. */
+.movement-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.movement-head .section-title {
+  margin-bottom: 0;
+}
+
+.icon-btn {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  background: var(--bg);
+  border: 1px solid var(--muted);
+  color: var(--text);
+  cursor: pointer;
+  clip-path: none;
+}
+
+.icon-btn svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.5;
+  stroke-linecap: round;
+}
+
+/* The button that turns movement on, centred at the foot of the settings box. */
+.movement-add {
+  align-self: center;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s2);
+  margin-top: var(--s2);
+  padding: var(--s1) var(--s3);
+  background: var(--bg);
+  border: 1px solid var(--accent);
+  color: var(--accent);
+  font-family: var(--font-display);
+  font-weight: 800;
+  text-transform: uppercase;
+  cursor: pointer;
+  clip-path: none;
+}
+
+.movement-add svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* The layer button at the foot of the toolbar: shows layer 1 or 2. */
+.tool.layer-toggle {
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: var(--fs-sm);
 }

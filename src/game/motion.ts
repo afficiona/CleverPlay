@@ -1,5 +1,5 @@
 // How an object's shape and place change as its behaviour plays out. Used by play and by the editor's preview.
-import { TILE, type How, type Should, type Speed } from './format';
+import { TILE, type How, type LegacySpeed, type Should, type Speed } from './format';
 
 /** A rectangle in world pixels. */
 export interface Box {
@@ -12,11 +12,13 @@ export interface Box {
 /** A diminishing object never gets smaller than this. */
 export const MIN_DIMINISH = TILE / 4;
 
-/** How fast each speed setting runs, in px per second. */
-const SPEED_PX: Record<Speed, number> = { slow: 60, medium: 120, fast: 1200 };
+/** Older levels' named speeds, in px per second. Their values are unchanged. */
+const LEGACY_SPEED_PX: Record<LegacySpeed, number> = { slow: 60, medium: 120, fast: 1200 };
 
+/** Px per second for a speed: 30 per step, so the default 4 is 120. */
 export function speedPx(speed: Speed | undefined): number {
-  return SPEED_PX[speed ?? 'medium'];
+  if (typeof speed === 'number') return 30 * speed;
+  return LEGACY_SPEED_PX[speed ?? 'medium'];
 }
 
 /**
