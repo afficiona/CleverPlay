@@ -15,9 +15,9 @@ export const MIN_DIMINISH = TILE / 4;
 /** Older levels' named speeds, in px per second. Their values are unchanged. */
 const LEGACY_SPEED_PX: Record<LegacySpeed, number> = { slow: 60, medium: 120, fast: 1200 };
 
-/** Px per second for a speed: 30 per step, so the default 4 is 120. */
+/** Px per second for a speed: 30 per step, so the default 4 is 120. The top speed, 6, is 720. */
 export function speedPx(speed: Speed | undefined): number {
-  if (typeof speed === 'number') return 30 * speed;
+  if (typeof speed === 'number') return speed === 6 ? 720 : 30 * speed;
   return LEGACY_SPEED_PX[speed ?? 'medium'];
 }
 

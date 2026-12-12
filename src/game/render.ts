@@ -4,13 +4,14 @@ import { GRID_COLS, GRID_ROWS, TILE, cellKey, type Obstacle } from './format';
 /** Dark HUD palette: midnight background, slate blocks, neon accents. */
 export const COLORS = {
   background: 0x08080a,
-  solid: 0x363941,  // blocks and lifters
+  coin: 0xffc83d,
+  solid: 0x109eb7,  // blocks and lifters: rgb(16, 158, 183)
   hazard: 0xe3001b, // spikes and the spinning axe
   secondary: 0xfded0e, // sub-brand yellow: spring jumper and lifter
   spring: 0xfded0e, // spring jumper
   door: 0xffffff,
   player: 0xeae6dd, // character, outlines and editor lines
-  grid: 0x15161a,
+  grid: 0x4f6b79,  // tile and cell border: rgb(79, 107, 121)
 };
 
 /** Spikes sit on the bottom edge of their cell. */
@@ -29,6 +30,20 @@ export function drawSpikesAcross(g: Phaser.GameObjects.Graphics, l: number, r: n
   for (let sx = l + 3; sx + 9 <= r + 0.5; sx += 9) {
     g.fillTriangle(sx, bottom, sx + 4.5, bottom - 14, sx + 9, bottom);
   }
+}
+
+/** Small spikes: the same strip as the spikes, but shorter and narrower. */
+export function drawSmallSpikes(g: Phaser.GameObjects.Graphics, l: number, r: number, bottom: number) {
+  g.fillStyle(COLORS.hazard);
+  for (let sx = l + 2; sx + 6 <= r + 0.5; sx += 6) {
+    g.fillTriangle(sx, bottom, sx + 3, bottom - 7, sx + 6, bottom);
+  }
+}
+
+/** Coin: a gold disc with a lighter rim. Drawn around (cx, cy). */
+export function drawCoin(g: Phaser.GameObjects.Graphics, cx: number, cy: number, r: number) {
+  g.fillStyle(COLORS.coin).fillCircle(cx, cy, r);
+  g.lineStyle(2, 0xfff3b0).strokeCircle(cx, cy, r - 2);
 }
 
 /** Spinning axe: a jagged disc with a diamond hole. Drawn around (cx, cy). */
@@ -74,10 +89,10 @@ export function doorRect(cellX: number, cellY: number) {
 
 /** Draws the exit door: a translucent white fill, rounded top corners and a yellow outline with a double bottom edge. */
 export function drawDoor(g: Phaser.GameObjects.Graphics, l: number, t: number, r: number, b: number) {
-  const corners = { tl: 8, tr: 8, bl: 0, br: 0 }; // rounded top corners, square on the floor
+  const corners = { tl: 12, tr: 12, bl: 0, br: 0 }; // arch-shaped top, square on the floor
   g.fillStyle(COLORS.door, 0.6).fillRoundedRect(l, t, r - l, b - t, corners);
-  g.lineStyle(2, COLORS.secondary).strokeRoundedRect(l, t, r - l, b - t, corners);
-  g.lineStyle(2, COLORS.secondary).lineBetween(l, b - 5, r, b - 5); // second line along the bottom
+  g.lineStyle(3, COLORS.solid).strokeRoundedRect(l + 1.5, t + 1.5, r - l - 3, b - t - 3, corners); // teal outline
+  g.lineStyle(2, COLORS.solid).lineBetween(l, b - 5, r, b - 5); // second line along the bottom
   // Exit icon: a dark arrow leaving through the door, in the upper part.
   const cx = (l + r) / 2;
   const cy = t + (b - t) * 0.4;

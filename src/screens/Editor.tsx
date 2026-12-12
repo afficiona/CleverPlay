@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { Icon, type IconName } from '../components/Icon';
 import { PhaserHost } from '../components/PhaserHost';
 import { bus } from '../game/bus';
 import { PRESETS } from '../game/presets';
@@ -61,85 +62,28 @@ interface SavedLevel {
 /** A change to an object's or group's settings. */
 type BehaviourPatch = Partial<Behaviour> & { name?: string; lower?: boolean };
 
-/** Arrow icons point up; this turns each one to its direction. */
-const ARROW_TURN: Record<How, number> = { up: 0, right: 90, down: 180, left: 270 };
-
-/** Icons drawn on a 24 × 24 grid. Each tool's name shows on hover. */
-const TOOLS: { tool: Tool; label: string; icon: ReactNode }[] = [
-  {
-    tool: 'select',
-    label: 'Select / edit',
-    icon: <path d="M5 3v17l4.6-4.1 2.9 6.1 2.6-1.2-2.9-6h6.1z" />,
-  },
-  {
-    tool: 'zone',
-    label: 'Trigger (drag to draw)',
-    // A thunder bolt: the trigger's area is drawn by dragging.
-    icon: <path d="M13.5 2 4 14h7l-1.5 8L20 10h-7z" />,
-  },
-  {
-    tool: 'action',
-    label: 'Action: click a trigger, then the object it moves',
-    icon: (
-      <>
-        <circle cx="5" cy="5" r="3" />
-        <path d="M7.5 7.5 16 16" fill="none" stroke="currentColor" strokeWidth="2" />
-        <rect x="14" y="14" width="7" height="7" />
-      </>
-    ),
-  },
-  { tool: 'block', label: 'Block', icon: <rect x="3" y="3" width="18" height="18" /> },
-  { tool: 'spikes', label: 'Spikes', icon: <path d="M1 21 5 9l4 12zm7 0 4-12 4 12zm7 0 4-12 4 12z" /> },
-  {
-    tool: 'axe',
-    label: 'Spinning axe',
-    icon: <path fillRule="evenodd" d="M12 3a9 9 0 1 0 0.01 0zM12 8l4 4-4 4-4-4z" />,
-  },
-  { tool: 'spring', label: 'Spring jumper', icon: <path d="M3 4h18v4H3zm7 4h4v12h-4z" /> },
-  {
-    tool: 'lifter',
-    label: 'Lifter',
-    icon: (
-      <>
-        <rect x="1" y="10" width="6" height="4" />
-        <rect x="9" y="10" width="6" height="4" />
-        <rect x="17" y="10" width="6" height="4" />
-      </>
-    ),
-  },
-  {
-    tool: 'start',
-    label: 'Start',
-    icon: (
-      <>
-        <circle cx="12" cy="6" r="3.5" />
-        <path d="M8 22v-9a4 4 0 0 1 8 0v9z" />
-      </>
-    ),
-  },
-  {
-    tool: 'door',
-    label: 'Exit door',
-    icon: (
-      <>
-        <rect x="6" y="2" width="12" height="20" fill="none" stroke="currentColor" strokeWidth="2" />
-        <circle cx="15" cy="13" r="1.5" />
-      </>
-    ),
-  },
-  { tool: 'erase', label: 'Erase', icon: <path d="M3 17 12 6l9 7-6 6H8z" /> },
+/** Each tool's icon is a pack icon. Each tool's name shows on hover. */
+const TOOLS: { tool: Tool; label: string; icon: IconName }[] = [
+  { tool: 'select', label: 'Select', icon: 'select' },
+  { tool: 'action', label: 'Connect', icon: 'action' },
+  { tool: 'erase', label: 'Erase', icon: 'erase' },
+  // The objects shown in the bottom bar, left to right.
+  { tool: 'block', label: 'Tile', icon: 'block' },
+  { tool: 'door', label: 'Door', icon: 'door' },
+  { tool: 'start', label: 'Hero', icon: 'start' },
+  { tool: 'spikes', label: 'Spike', icon: 'spikes' },
+  { tool: 'axe', label: 'Sawblade', icon: 'axe' },
+  { tool: 'spring', label: 'Spring', icon: 'spring' },
+  // The trigger is a thunder bolt: its area is drawn by dragging.
+  { tool: 'zone', label: 'Trigger', icon: 'zone' },
+  { tool: 'small-spike', label: 'Small spike', icon: 'small-spike' },
+  { tool: 'coin', label: 'Coin', icon: 'coin' },
+  { tool: 'lifter', label: 'One-way', icon: 'lifter' },
 ];
 
-const TRASH_ICON = (
-  <path
-    d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="2"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-  />
-);
+/** The objects in the bottom bar, in order. */
+const BAR_TOOLS: Tool[] = ['block', 'door', 'start', 'spikes', 'axe', 'spring', 'zone', 'small-spike', 'coin', 'lifter'];
+
 
 
 function loadDraft(): Layout {
@@ -200,6 +144,10 @@ export function Editor({ notice }: { notice?: string }) {
   const [initial, setInitial] = useState<Layout>(loadDraft);
   const [session, setSession] = useState(0);
   const layoutRef = useRef<Layout>(initial);
+  // Undo and redo: each change pushes the layout from before it. Changes within half a second (a drag) count as one.
+  const undoStack = useRef<Layout[]>([]);
+  const redoStack = useRef<Layout[]>([]);
+  const lastChange = useRef(0);
   const [zones, setZones] = useState<Zone[]>(initial.zones);
 
   const [tool, setTool] = useState<Tool>('select');
@@ -208,7 +156,8 @@ export function Editor({ notice }: { notice?: string }) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const [wrapSize, setWrapSize] = useState({ w: 0, h: 0 });
   // One square cell: the grid's full height fills the viewport.
-  const cell = wrapSize.h ? wrapSize.h / GRID_ROWS : TILE;
+  // The canvas area has a 12 px margin inside it (see .canvas-wrap), so the grid's height is 24 px less.
+  const cell = wrapSize.h ? (wrapSize.h - 24) / GRID_ROWS : TILE;
   // Short notes appear as a small toast at the bottom left, not in the footer.
   const [toast, setToast] = useState<{ text: string; id: number } | null>(null);
   const notify = (text: string) => setToast({ text, id: Date.now() });
@@ -251,8 +200,40 @@ export function Editor({ notice }: { notice?: string }) {
     return () => window.clearInterval(timer);
   }, [currentId, name, author]);
 
+  /** Restores a layout: the scene is rebuilt from it. */
+  const restoreLayout = (layout: Layout) => {
+    layoutRef.current = layout;
+    lastChange.current = 0;
+    setInitial(layout);
+    setZones(layout.zones);
+    localStorage.setItem(DRAFT_KEY, JSON.stringify(layout));
+    setSession((n) => n + 1);
+  };
+  const undo = () => {
+    const previous = undoStack.current.pop();
+    if (!previous) return;
+    redoStack.current.push(layoutRef.current);
+    restoreLayout(previous);
+  };
+  const redo = () => {
+    const next = redoStack.current.pop();
+    if (!next) return;
+    undoStack.current.push(layoutRef.current);
+    restoreLayout(next);
+  };
+
   useEffect(() => {
     const onLayout = (layout: Layout) => {
+      const before = layoutRef.current;
+      if (JSON.stringify(before) !== JSON.stringify(layout)) {
+        const now = Date.now();
+        if (now - lastChange.current > 500) {
+          undoStack.current.push(before);
+          if (undoStack.current.length > 200) undoStack.current.shift();
+          redoStack.current = [];
+        }
+        lastChange.current = now;
+      }
       layoutRef.current = layout;
       setZones(layout.zones);
       localStorage.setItem(DRAFT_KEY, JSON.stringify(layout));
@@ -424,58 +405,30 @@ export function Editor({ notice }: { notice?: string }) {
   const patchZone = (patch: { name?: string }) => bus.emit('updateZone', patch);
   const patchDoor = (patch: BehaviourPatch) => bus.emit('updateDoor', patch);
 
+  // The header is removed for now, so these are not reachable from the page. Kept so they are not lost.
+  void [newLevel, loadLevel, loadPreset, deleteLevel];
+
+  /** A tool button in the menu, placed by its style. */
+  const menuTool = (t: Tool, style: CSSProperties) => {
+    const info = TOOLS.find((x) => x.tool === t);
+    if (!info) return null;
+    return (
+      <button
+        key={t}
+        type="button"
+        className={`menu-btn${tool === t ? ' active' : ''}`}
+        aria-label={info.label}
+        title={info.label}
+        style={style}
+        onClick={() => setTool(t)}
+      >
+        <Icon name={info.icon} />
+      </button>
+    );
+  };
+
   return (
-    <div className="editor">
-      <header className="topbar">
-        <a className="brand" href="/"><span className="brand-clever">Clever</span><span className="brand-dot" aria-hidden="true" /><span className="brand-play">Play</span></a>
-        <label>
-          Level <input value={name} onChange={(e) => setName(e.target.value)} />
-        </label>
-        <label>
-          Author <input value={author} onChange={(e) => setAuthor(e.target.value)} />
-        </label>
-        <label>
-          Saved
-          <select
-            value={currentId ?? (presetId ? `preset:${presetId}` : '')}
-            onChange={(e) => {
-              const v = e.target.value;
-              if (v.startsWith('preset:')) loadPreset(v.slice('preset:'.length));
-              else if (v) loadLevel(v);
-              else newLevel();
-            }}
-          >
-            <option value="">— unsaved level —</option>
-            <optgroup label="Built-in">
-              {PRESETS.map((p) => (
-                <option key={p.id} value={`preset:${p.id}`}>
-                  {p.name}
-                </option>
-              ))}
-            </optgroup>
-            {saved.length > 0 && (
-              <optgroup label="Your levels">
-                {saved.map((l) => (
-                  <option key={l.id} value={l.id}>
-                    {l.name}
-                  </option>
-                ))}
-              </optgroup>
-            )}
-          </select>
-        </label>
-        <button onClick={newLevel}>New</button>
-        <button onClick={() => bus.emit('clearAll')} title="Remove everything placed, keeping the start and exit door">
-          Clear
-        </button>
-        <button onClick={saveLevel}>Save</button>
-        <button onClick={deleteLevel} disabled={!currentId}>
-          Delete
-        </button>
-        <span className="spacer" />
-        <button onClick={playTest}>Play test</button>
-        <button onClick={shareLink}>Get challenge link</button>
-      </header>
+    <div className="editor theme-menu">
 
       <div
         className="canvas-wrap"
@@ -486,30 +439,11 @@ export function Editor({ notice }: { notice?: string }) {
         }}
       >
         <PhaserHost key={session} fill createScene={() => new EditorScene(initial, tool)} />
-        <aside className="palette">
-          {TOOLS.map((t) => (
-            <button
-              key={t.tool}
-              className={`tool${tool === t.tool ? ' active' : ''}`}
-              data-name={t.label}
-              aria-label={t.label}
-              onClick={() => setTool(t.tool)}
-            >
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                {t.icon}
-              </svg>
-            </button>
-          ))}
-          <button
-            type="button"
-            className="tool layer-toggle"
-            onClick={() => bus.emit('toggleLayer')}
-            title={`Layer ${layer}. Click to switch to layer ${layer === 1 ? 2 : 1}. Objects on the two layers can share a cell.`}
-            aria-label={`Layer ${layer}, switch to layer ${layer === 1 ? 2 : 1}`}
-          >
-            L{layer}
-          </button>
-        </aside>
+        {toast && (
+          <div className="toast" key={toast.id} role="status">
+            {toast.text}
+          </div>
+        )}
         {selection && anchor && (
           <div className="float" style={floatStyle(cell)}>
             <div className="float-scroll">
@@ -525,24 +459,85 @@ export function Editor({ notice }: { notice?: string }) {
             aria-label="Delete these blocks"
             onClick={() => bus.emit('deleteSelected')}
           >
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              {TRASH_ICON}
-            </svg>
+            <Icon name="trash" />
           </button>
         )}
       </div>
 
 
+      {/* Left column, as in the reference: back, select, marquee, undo, redo, connect, erase; trash at the bottom. */}
+      <div className="menu-col menu-left" aria-hidden="true" />
+      <a className="menu-btn orange" href="/" aria-label="Back" title="Back to the start page" style={{ left: 25, top: 26 }}>
+        <Icon name="back" />
+      </a>
+      {menuTool('select', { left: 25, top: 128 })}
+      <button type="button" className="menu-btn" aria-label="Marquee" title="Marquee: drag to select several" style={{ left: 25, top: 185 }} onClick={() => setTool('select')}>
+        <Icon name="marquee" />
+      </button>
+      <button type="button" className="menu-btn" aria-label="Undo" title="Undo" style={{ left: 25, top: 249 }} onClick={undo}>
+        <Icon name="undo" />
+      </button>
+      <button type="button" className="menu-btn" aria-label="Redo" title="Redo" style={{ left: 25, top: 313 }} onClick={redo}>
+        <Icon name="redo" />
+      </button>
+      {menuTool('action', { left: 25, top: 376 })}
+      {menuTool('erase', { left: 25, top: 438 })}
+      <button type="button" className="menu-btn danger" aria-label="Clear the whole level" title="Clear the whole level" style={{ left: 25, bottom: 147 }} onClick={() => bus.emit('clearAll')}>
+        <Icon name="trash" />
+      </button>
+
+      {/* Right column: palette at the top (no action yet); save and share at the bottom. */}
+      <div className="menu-col menu-right" aria-hidden="true" />
+      <button type="button" className="menu-btn" aria-label="Palette" title="Palette" style={{ right: 47, top: 26 }}>
+        <Icon name="palette" />
+      </button>
+      <button type="button" className="menu-btn orange" aria-label="Save" title="Save" style={{ right: 47, bottom: 210 }} onClick={saveLevel}>
+        <Icon name="save" />
+      </button>
+      <button type="button" className="menu-btn orange soft" aria-label="Share" title="Get challenge link" style={{ right: 47, bottom: 147 }} onClick={shareLink}>
+        <Icon name="share" />
+      </button>
+
+      {/* Bottom bar: layer on the left, the objects centred (95.4 px apart), play on the right. */}
+      <div className="palette palette-bar" aria-label="Objects">
+        <button
+          type="button"
+          className="menu-btn layer"
+          onClick={() => bus.emit('toggleLayer')}
+          title={`Layer ${layer}. Click to switch to layer ${layer === 1 ? 2 : 1}. Objects on the two layers can share a cell.`}
+          aria-label={`Layer ${layer}, switch to layer ${layer === 1 ? 2 : 1}`}
+        >
+          L{layer}
+        </button>
+        {BAR_TOOLS.map((t, i) => {
+          const info = TOOLS.find((x) => x.tool === t);
+          if (!info) return null;
+          const k = i - 5; // Tile is 5 steps left of the centre; One-way is 4 steps right
+          return (
+            <div key={t} className="bar-item" style={{ left: `calc(50% + ${k * 95.4 - 32}px)` }}>
+              <span className="bar-label">{info.label}</span>
+              <button
+                type="button"
+                className={`menu-btn${tool === t ? ' active' : ''}`}
+                aria-label={info.label}
+                title={info.label}
+                onClick={() => setTool(t)}
+              >
+                <Icon name={info.icon} />
+              </button>
+            </div>
+          );
+        })}
+        <button type="button" className="menu-btn orange play" onClick={playTest} title="Play test" aria-label="Play">
+          <Icon name="play" />
+          <span>Play</span>
+        </button>
+      </div>
       {shareUrl && (
         <footer className="status">
           <input className="share" readOnly value={shareUrl} onFocus={(e) => e.target.select()} />
           <button onClick={copyLink}>Copy</button>
         </footer>
-      )}
-      {toast && (
-        <div className="toast" key={toast.id} role="status">
-          {toast.text}
-        </div>
       )}
     </div>
   );
@@ -709,9 +704,7 @@ function BehaviourPanel({
               title="Remove all movement settings"
               onClick={removeMovement}
             >
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M6 6 L18 18 M18 6 L6 18" />
-              </svg>
+              <Icon name="cross" />
             </button>
           </div>
           <div className="mv-rows">
@@ -725,9 +718,7 @@ function BehaviourPanel({
                   disabled={distance <= 1}
                   onClick={() => patchMovement({ cells: Math.max(1, distance - 1), how: direction })}
                 >
-                  <svg viewBox="0 0 24 24" aria-hidden="true">
-                    <path d="M15 5 L8 12 L15 19" />
-                  </svg>
+                  <Icon name="left" />
                 </button>
                 <IntInput
                   value={distance}
@@ -743,9 +734,7 @@ function BehaviourPanel({
                   disabled={distance >= MAX_CELLS}
                   onClick={() => patchMovement({ cells: Math.min(MAX_CELLS, distance + 1), how: direction })}
                 >
-                  <svg viewBox="0 0 24 24" aria-hidden="true">
-                    <path d="M9 5 L16 12 L9 19" />
-                  </svg>
+                  <Icon name="right" />
                 </button>
               </span>
             </div>
@@ -762,9 +751,7 @@ function BehaviourPanel({
                     aria-label={`Direction ${dir}`}
                     onClick={() => patchMovement({ how: dir })}
                   >
-                    <svg viewBox="0 0 24 24" aria-hidden="true" style={{ transform: `rotate(${ARROW_TURN[dir]}deg)` }}>
-                      <path d="M12 4 L21 17 L3 17 Z" />
-                    </svg>
+                    <Icon name={dir} />
                   </button>
                 ))}
               </span>
@@ -794,9 +781,7 @@ function BehaviourPanel({
 
       {!visibilityOnly && !moving && (
         <button type="button" className="movement-add" onClick={() => patchMovement({ cells: CELLS_DEFAULT, how: 'up', speed: SPEED_DEFAULT })}>
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M3 12 H17 M13 8 L17 12 L13 16" />
-          </svg>
+          <Icon name="movement" />
           Movement
         </button>
       )}

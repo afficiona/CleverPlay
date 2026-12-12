@@ -16,12 +16,17 @@ import {
   type Level,
   type Obstacle,
   type ObstacleKind,
+  layerOf,
+  type Layer,
 } from './format';
 import { placePieces, removesOutright, speedPx, type Box } from './motion';
-import { playDeath, playJump, playShuffle, playWin } from './sfx';
-import { COLORS, LIFTER_H, LIFTER_PARTS, blockRuns, doorRect, drawAxe, drawSpikesAcross, drawSpring } from './render';
+import { playCoin, playDeath, playJump, playShuffle, playWin } from './sfx';
+import { COLORS, LIFTER_H, LIFTER_PARTS, blockRuns, doorRect, drawAxe, drawCoin, drawSmallSpikes, drawSpikesAcross, drawSpring } from './render';
 
 export const GRAVITY = 1400;
+
+/** Where the character sits across the view, as a fraction of its width: 0 is the left edge, 0.5 the centre. */
+const HERO_SCREEN_FRACTION = 0.3;
 
 /** The character's jump clears this many cells. */
 const JUMP_CELLS = 1;
@@ -50,6 +55,8 @@ const AXE_HIT_RADIUS = 12;
 /** How far a deadly solid's danger zone reaches past its edges, so touching it counts. */
 const TOUCH_PX = 3;
 const SPIKE_HEIGHT = 12;   // px: the deadly part of a spike strip
+const SMALL_SPIKE_HEIGHT = 7; // px: the deadly part of a small spike strip
+const COIN_RADIUS = TILE * 0.28; // px: a coin's drawn radius
 const COYOTE_MS = 90;      // jump still allowed briefly after leaving a ledge
 const JUMP_BUFFER_MS = 120; // jump pressed slightly early still counts
 const RESPAWN_MS = 700;
@@ -80,6 +87,11 @@ function bodyOn(obj: Phaser.GameObjects.GameObject): boolean {
   return (obj as unknown as { body: Body | StaticBody }).body.enable;
 }
 
+/** Whether two boxes overlap by more than an edge. */
+function boxesOverlap(a: Box, b: Box): boolean {
+  return a.l < b.r && b.l < a.r && a.t < b.b && b.t < a.b;
+}
+
 /** The edges of a centred object, in world pixels. */
 function edges(r: Placeable) {
   return { l: r.x - r.width / 2, r: r.x + r.width / 2, t: r.y - r.height / 2, b: r.y + r.height / 2 };
@@ -107,6 +119,7 @@ function setBox(obj: Placeable, l: number, t: number, w: number, h: number) {
 interface Piece {
   kind: ObstacleKind | 'door';
   thing: Thing;
+  now: Box;     // where it is drawn right now
   base: Box;                                                      // where it sits at rest
   rect: Phaser.GameObjects.Rectangle | null;                      // solid: pushes and carries the character
   hazard: Phaser.GameObjects.Zone | Phaser.GameObjects.Arc | null; // touching it is deadly
@@ -135,10 +148,13 @@ interface Thing {
   dir: 1 | -1;      // without a trigger: which way it is going
   target: number;   // with a trigger: how far it is heading
   visible: boolean; // shown now: from the start, or once its trigger has fired
+  layer: Layer;
+  covered: boolean; // layer 2 only: a layer 1 object is over it now, so it is hidden and does not collide
   fired: boolean;   // its trigger has fired this attempt
   wait: number;     // s: time left before its action starts (its delay)
   back: number;     // Move bounce: s left before it slides back (-1: not yet reached its far point)
   dirty: boolean;   // its pieces need to be put in place
+  collected: boolean; // a coin the hero has picked up this run
   moving: boolean; // it was moving last frame, so a new move can be told apart
 }
 
@@ -191,6 +207,7 @@ export class PlayScene extends Phaser.Scene {
   private things: Thing[] = [];
   private carriers: Piece[] = []; // every piece with a solid body
   private solidRects: Phaser.GameObjects.Rectangle[] = [];
+  private plainBoxes: Box[] = []; // the merged runs of plain layer 1 blocks, which never move
   private hazards: (Phaser.GameObjects.Zone | Phaser.GameObjects.Arc)[] = [];
   private zoneRects = new Map<string, Phaser.Geom.Rectangle>();
   private insideZones = new Set<string>(); // zones the character was inside last frame
@@ -200,6 +217,7 @@ export class PlayScene extends Phaser.Scene {
   private wasOnSpring = false;
   private lastVy = 0; // px/s the character had at the end of the last frame, before this frame's collisions
   private goals: Phaser.GameObjects.Zone[] = []; // the exit door's overlap area, only live while the door is shown
+  private coins: { zone: Phaser.GameObjects.Zone; thing: Thing }[] = []; // coins the hero can pick up
 
   private cursors!: Phaser.Types.Input.Keyboard.CursorKeys;
   private keyA!: Phaser.Input.Keyboard.Key;
@@ -245,7 +263,8 @@ export class PlayScene extends Phaser.Scene {
     // The walls and the camera stop at the playable area. The border around it is out of reach.
     this.physics.world.setBounds(PLAY_X, PLAY_Y - 400, PLAY_W, PLAY_H + 1000);
     this.cameras.main.setBounds(PLAY_X, PLAY_Y, PLAY_W, PLAY_H);
-    this.cameras.main.startFollow(this.player, true, 0.12, 0.12);
+    // The level fills the height of the level area; the view follows the character across it.
+    this.cameras.main.setZoom(this.cameras.main.height / PLAY_H);
 
     bus.on('restart', this.restartLevel);
     // Unsubscribe when the scene goes away. Phaser does not always emit SHUTDOWN when the game is destroyed.
@@ -283,8 +302,10 @@ export class PlayScene extends Phaser.Scene {
   private buildLevel() {
     this.things = [];
     this.solidRects = [];
+    this.plainBoxes = [];
     this.hazards = [];
     this.goals = [];
+    this.coins = [];
     this.insideZones = new Set();
     this.wasOnSpring = false;
 
@@ -293,9 +314,12 @@ export class PlayScene extends Phaser.Scene {
       this.zoneRects.set(z.id, new Phaser.Geom.Rectangle(z.x * TILE, z.y * TILE, z.w * TILE, z.h * TILE));
     }
 
-    // Plain blocks are merged into runs so the physics has fewer bodies.
-    const plain = (o: Obstacle) => o.kind === 'block' && o.group === undefined && !hasBehaviour(o);
-    for (const run of blockRuns(this.level.objects.filter(plain))) {
+    // Layer 2 objects under a layer 1 object are left out. The rest play as one layer.
+    const objects = this.level.objects;
+    // Plain layer 1 blocks are merged into runs so the physics has fewer bodies. Layer 2 blocks are objects of their own,
+    // so a layer 1 block can cover them.
+    const plain = (o: Obstacle) => o.kind === 'block' && o.group === undefined && !hasBehaviour(o) && layerOf(o) === 1;
+    for (const run of blockRuns(objects.filter(plain))) {
       const rect = this.add.rectangle(
         (run.x + run.w / 2) * TILE,
         (run.y + run.h / 2) * TILE,
@@ -305,23 +329,25 @@ export class PlayScene extends Phaser.Scene {
       );
       this.physics.add.existing(rect, true);
       this.solidRects.push(rect);
+      this.plainBoxes.push({ l: run.x * TILE, t: run.y * TILE, r: (run.x + run.w) * TILE, b: (run.y + run.h) * TILE });
     }
 
-    for (const o of this.level.objects) {
+    for (const o of objects) {
       if (o.kind === 'block' && o.group !== undefined) continue; // built with its group
       if (plain(o)) continue;
-      this.things.push(this.makeThing(o.name ?? KIND_LABELS[o.kind], o, o.kind, [shownCell(o)]));
+      this.things.push(this.makeThing(o.name ?? KIND_LABELS[o.kind], o, o.kind, [shownCell(o)], layerOf(o)));
     }
     for (const g of this.level.groups) {
-      const members = this.level.objects.filter((o) => o.kind === 'block' && o.group === g.id);
-      if (members.length > 0) this.things.push(this.makeThing(g.name, g, 'block', members));
+      const members = objects.filter((o) => o.kind === 'block' && o.group === g.id);
+      if (members.length > 0) this.things.push(this.makeThing(g.name, g, 'block', members, layerOf(members[0])));
     }
 
     // The exit door is an object like any other, so its settings, triggers and actions all work the same way.
     this.things.push(this.makeThing('Exit door', this.level.doorBehaviour ?? { initially: 'visible' }, 'door', [this.level.door]));
 
     this.carriers = this.things.flatMap((t) => t.pieces).filter((p) => p.rect !== null);
-    for (const t of this.things) this.apply(t);
+    this.refreshCover();
+    for (const t of this.things) if (t.dirty) this.apply(t);
 
     this.startPos = {
       x: this.level.start.x * TILE + TILE / 2,
@@ -330,7 +356,7 @@ export class PlayScene extends Phaser.Scene {
   }
 
   /** Builds an object or group. Each of its cells gets the pieces for its kind. */
-  private makeThing(name: string, behaviour: Behaviour, kind: ObstacleKind | 'door', cells: Cell[]): Thing {
+  private makeThing(name: string, behaviour: Behaviour, kind: ObstacleKind | 'door', cells: Cell[], layer: Layer = 1): Thing {
     const thing: Thing = {
       name,
       behaviour,
@@ -340,10 +366,13 @@ export class PlayScene extends Phaser.Scene {
       dir: 1,
       target: 0,
       visible: behaviour.initially === 'visible',
+      layer,
+      covered: false,
       fired: false,
       wait: behaviour.when ? 0 : (behaviour.delay ?? 0),
       back: -1,
       dirty: true,
+      collected: false,
       moving: false,
     };
     for (const c of cells) this.addPieces(thing, kind, c);
@@ -369,6 +398,7 @@ export class PlayScene extends Phaser.Scene {
       image: null,
       spinner: null,
       on: false,
+      now: base,
       ...noMove(),
       ...extra,
     });
@@ -411,6 +441,21 @@ export class PlayScene extends Phaser.Scene {
         // The spikes are the strip along the bottom of the cell; their body and danger cover that strip.
         const strip = { l, t: b - SPIKE_HEIGHT, r, b };
         thing.pieces.push(piece(strip, { rect: body(strip), hazard: danger(strip), gfx: this.add.graphics() }));
+        break;
+      }
+      case 'small-spike': {
+        // Like the spikes, but a shorter strip.
+        const strip = { l, t: b - SMALL_SPIKE_HEIGHT, r, b };
+        thing.pieces.push(piece(strip, { rect: body(strip), hazard: danger(strip), gfx: this.add.graphics() }));
+        break;
+      }
+      case 'coin': {
+        // A coin is not solid. Touching it picks it up; its box is the coin's drawn size.
+        const box = { l: cx - COIN_RADIUS, t: cy - COIN_RADIUS, r: cx + COIN_RADIUS, b: cy + COIN_RADIUS };
+        const zone = this.add.zone(cx, cy, COIN_RADIUS * 2, COIN_RADIUS * 2);
+        this.physics.add.existing(zone, true);
+        this.coins.push({ zone, thing });
+        thing.pieces.push(piece(box, { goal: zone, gfx: this.add.graphics() }));
         break;
       }
       case 'spring': {
@@ -460,9 +505,10 @@ export class PlayScene extends Phaser.Scene {
     const when = thing.behaviour.when;
     const { boxes, gone } = placePieces(thing.pieces.map((p) => p.base), should, how, thing.p);
     const removed = movement !== null && removesOutright(should, movement.cells) && (!when || thing.fired);
-    const on = thing.visible && !gone && !removed;
+    const on = thing.visible && !gone && !removed && !thing.covered && !thing.collected;
     for (const [i, piece] of thing.pieces.entries()) {
       const box = boxes[i];
+      piece.now = box;
       piece.on = on;
 
       if (piece.rect) {
@@ -510,8 +556,27 @@ export class PlayScene extends Phaser.Scene {
         piece.gfx.clear();
         if (on && piece.fill !== null) piece.gfx.fillStyle(piece.fill).fillRect(box.l, box.t, box.r - box.l, box.b - box.t);
         if (on && piece.kind === 'spikes') drawSpikesAcross(piece.gfx, box.l, box.r, box.b);
+        if (on && piece.kind === 'small-spike') drawSmallSpikes(piece.gfx, box.l, box.r, box.b);
+        if (on && piece.kind === 'coin') drawCoin(piece.gfx, (box.l + box.r) / 2, (box.t + box.b) / 2, COIN_RADIUS);
         // A spring's bar sits 6px above its cell's bottom; its drawing starts at the cell's top.
         if (on && piece.kind === 'spring') drawSpring(piece.gfx, box.l, box.b + 6 - TILE, this.springLift);
+      }
+    }
+  }
+
+  /**
+   * Layer 1 is a curtain over layer 2. A layer 2 object is covered while a layer 1 object is over it: it is hidden and
+   * takes no part in collisions, but its trigger and action still run. It shows again once nothing is over it.
+   */
+  private refreshCover() {
+    const over: Box[] = [...this.plainBoxes];
+    for (const t of this.things) if (t.layer === 1) for (const p of t.pieces) if (p.on) over.push(p.now);
+    for (const t of this.things) {
+      if (t.layer !== 2) continue;
+      const covered = t.pieces.some((p) => over.some((b) => boxesOverlap(b, p.now)));
+      if (covered !== t.covered) {
+        t.covered = covered;
+        t.dirty = true;
       }
     }
   }
@@ -519,6 +584,7 @@ export class PlayScene extends Phaser.Scene {
   /** Runs every object's behaviour for one frame: moves it, then pushes or carries the character. */
   private updateThings(dt: number) {
     for (const c of this.carriers) clearMove(c);
+    this.refreshCover();
     for (const t of this.things) {
       const before = t.p;
       const should = movementOf(t.behaviour)?.should;
@@ -699,6 +765,7 @@ export class PlayScene extends Phaser.Scene {
     this.physics.add.collider(this.player, this.solidRects);
     this.physics.add.overlap(this.player, this.hazards, () => this.die());
     this.physics.add.overlap(this.player, this.goals, () => this.win());
+    for (const coin of this.coins) this.physics.add.overlap(this.player, coin.zone, () => this.collect(coin.thing));
   }
 
   private setupInput() {
@@ -731,6 +798,27 @@ export class PlayScene extends Phaser.Scene {
     this.cameras.main.shake(180, 0.008);
     this.emitState();
     this.time.delayedCall(RESPAWN_MS, this.respawn);
+  }
+
+  /**
+   * Keeps the character at HERO_SCREEN_FRACTION across the view, so the view leans toward the start of the level.
+   * The view stays inside the playable area: at the start it shows the left end.
+   */
+  private placeCamera() {
+    const cam = this.cameras.main;
+    const viewW = cam.width / cam.zoom;
+    const viewH = cam.height / cam.zoom;
+    const x = Phaser.Math.Clamp(this.player.x + viewW * (0.5 - HERO_SCREEN_FRACTION), PLAY_X + viewW / 2, PLAY_X + PLAY_W - viewW / 2);
+    const y = Phaser.Math.Clamp(this.player.y, PLAY_Y + viewH / 2, PLAY_Y + PLAY_H - viewH / 2);
+    cam.centerOn(x, y);
+  }
+
+  /** The hero touched a coin: it disappears for the rest of this run, and a chime plays. No count is kept. */
+  private collect(thing: Thing) {
+    if (thing.collected) return;
+    thing.collected = true;
+    thing.dirty = true;
+    playCoin();
   }
 
   private respawn = () => {
@@ -797,6 +885,7 @@ export class PlayScene extends Phaser.Scene {
     const dt = delta / 1000;
     // Objects keep moving even while the character is dead.
     this.updateThings(dt);
+    this.placeCamera();
     if (this.dead || this.won) return;
 
     const body = this.pb;

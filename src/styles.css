@@ -340,7 +340,7 @@ label {
 .editor {
   display: grid;
   grid-template-columns: 1fr;
-  grid-template-rows: auto 1fr;
+  grid-template-rows: 1fr auto;
   height: 100vh;
 }
 
@@ -399,21 +399,77 @@ label {
   color: var(--secondary);
 }
 
-/* Floating tool palette over the canvas. */
+/* Tool palette: a row in the space below the canvas, spread evenly across the canvas width. */
 .palette {
-  position: absolute;
-  top: calc(var(--cell-y) * 1.5);
-  left: calc(var(--cell-x) * 1.5);
+  position: relative;
+  justify-self: center;
+  width: 1200px;
   z-index: 20;
   display: flex;
   flex-direction: row;
   align-items: center;
-  gap: var(--s1);
+  justify-content: space-between;
   padding: var(--s1);
   overflow: visible;
   background: rgba(14, 15, 18, 0.94);
   border: 1px solid var(--line-2);
   box-shadow: var(--shadow);
+}
+
+/* A vertical tool column in the left gutter, starting at the top of the page. */
+.palette.palette-side {
+  position: fixed;
+  top: var(--s4);
+  left: max(var(--s2), calc((100vw - 1200px) / 4));
+  transform: translateX(-50%);
+  width: auto;
+  flex-direction: column;
+  justify-content: flex-start;
+  gap: var(--s1);
+}
+
+/* Corner buttons: Delete and Layer bottom-left, Play bottom-right. */
+.corner-btn {
+  position: fixed;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s1);
+  width: auto;
+  min-width: 64px;
+  height: 64px;
+  padding: 0 var(--s3);
+  white-space: nowrap;
+  background: rgba(14, 15, 18, 0.94);
+  border: 1px solid var(--line-2);
+  color: var(--steel-2);
+  font-family: var(--font-display);
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.corner-btn:hover {
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+.corner-delete {
+  left: var(--s4);
+  bottom: 98px;
+}
+
+.corner-layer {
+  left: var(--s4);
+  bottom: var(--s4);
+}
+
+.corner-play {
+  right: var(--s4);
+  bottom: var(--s4);
 }
 
 /* Tool buttons: icon only; the name appears below on hover. */
@@ -442,14 +498,13 @@ label {
   box-shadow: none;
 }
 
-.palette .tool svg {
+.palette .tool .ico {
   width: 24px;
   height: 24px;
-  fill: currentColor;
   transition: transform var(--t);
 }
 
-.palette .tool:hover svg {
+.palette .tool:hover .ico {
   transform: scale(1.08);
 }
 
@@ -462,7 +517,7 @@ label {
 .palette .tool::after {
   content: attr(data-name);
   position: absolute;
-  top: calc(100% + 8px);
+  bottom: calc(100% + 10px);
   left: 50%;
   transform: translateX(-50%);
   z-index: 30;
@@ -527,7 +582,7 @@ label {
   color: var(--accent-ink);
 }
 
-.trash-in-place svg {
+.trash-in-place .ico {
   width: 16px;
   height: 16px;
 }
@@ -616,9 +671,23 @@ label {
 
 .canvas-wrap {
   position: relative;
+  justify-self: center;
+  align-self: center;
+  /* 1200 px, or the space between the side columns (22 px + 101 px on each side) when the window is narrower. */
+  width: min(1200px, calc(min(100vw, 1440px) - 202px));
+  height: 680px;
+  /* A 12 px margin inside the editor area, in the same colour as the tiles: the grid is drawn in the space left inside it. */
+  padding: 12px;
+  background: #a3d4e8;
+  /* The margin's edge uses the tile border colour, rgb(114, 148, 162). */
+  box-shadow: inset 0 0 0 1px #7294a2;
   min-width: 0;
   min-height: 0;
   overflow: hidden;
+}
+
+.canvas-wrap > .game {
+  inset: 12px;
 }
 
 /* A short, quiet note at the bottom left. It fades out by itself. */
@@ -1380,20 +1449,10 @@ a.brand {
   cursor: default;
 }
 
-.mv-step svg,
-.mv-dir svg {
+.mv-step .ico,
+.mv-dir .ico {
   width: 14px;
   height: 14px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 2.5;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
-.mv-dir svg {
-  fill: currentColor;
-  stroke: none;
 }
 
 .mv-number {
@@ -1488,13 +1547,9 @@ a.brand {
   clip-path: none;
 }
 
-.icon-btn svg {
+.icon-btn .ico {
   width: 14px;
   height: 14px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 2.5;
-  stroke-linecap: round;
 }
 
 /* The button that turns movement on, centred at the foot of the settings box. */
@@ -1515,14 +1570,9 @@ a.brand {
   clip-path: none;
 }
 
-.movement-add svg {
+.movement-add .ico {
   width: 16px;
   height: 16px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 2.5;
-  stroke-linecap: round;
-  stroke-linejoin: round;
 }
 
 /* The layer button at the foot of the toolbar: shows layer 1 or 2. */
@@ -1530,4 +1580,400 @@ a.brand {
   font-family: var(--font-display);
   font-weight: 800;
   font-size: var(--fs-sm);
+}
+
+/* Icons from the game icon pack: a mask in the current text colour, so they follow the button's colour. */
+.ico {
+  display: inline-block;
+  flex: none;
+  width: 1em;
+  height: 1em;
+  vertical-align: -0.15em;
+  background-color: currentColor;
+  -webkit-mask: var(--icon) center / contain no-repeat;
+  mask: var(--icon) center / contain no-repeat;
+}
+
+/* An icon before a button's label. */
+button > .ico {
+  width: 14px;
+  height: 14px;
+  margin-right: 6px;
+}
+
+/* The level area: fixed at 1200 px wide and 660 px high, centred on the screen. Play and the editor both use it. */
+.level-area {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 1200px;
+  height: 660px;
+  transform: translate(-50%, -50%);
+}
+
+/* ==========================================================================
+   Pixel Art controls (StyleKit: pixel-art), for the editor and game pages only.
+   Rules: 4px solid ink border, zero radius, hard 4px ink shadow, no transitions.
+   Hover swaps to blue with a red shadow; press shifts the control 4px down-right.
+   Colours: ink #1a1c2c, white #ffffff, red #ff004d, blue #29adff.
+   ========================================================================== */
+
+.editor,
+.app {
+  --font-display: 'Press Start 2P', ui-monospace, monospace;
+  --font-ui: 'Space Mono', ui-monospace, monospace;
+  --font-num: 'Space Mono', ui-monospace, monospace;
+  --pixel-ink: #1a1c2c;
+  --pixel-red: #ff004d;
+  --pixel-blue: #29adff;
+  background: #ffffff;
+  color: var(--pixel-ink);
+}
+
+.editor button,
+.app button,
+.editor select,
+.editor input,
+.app .hud > div,
+.app .hud button,
+.editor .palette,
+.editor .corner-btn,
+.editor .float-scroll,
+.editor .toast,
+.editor .status {
+  border: 4px solid var(--pixel-ink);
+  border-radius: 0;
+  background: #ffffff;
+  color: var(--pixel-ink);
+  box-shadow: 4px 4px 0 var(--pixel-ink);
+  backdrop-filter: none;
+  clip-path: none;
+  transition: none;
+}
+
+.editor button,
+.app button {
+  font-family: var(--font-display);
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  line-height: 1.4;
+}
+
+.editor button:hover:not(:disabled),
+.app button:hover:not(:disabled),
+.editor .corner-btn:hover,
+.app .hud button:hover:not(:disabled) {
+  background: var(--pixel-blue);
+  color: var(--pixel-ink);
+  box-shadow: 4px 4px 0 var(--pixel-red);
+  transform: none;
+}
+
+.editor button:active:not(:disabled),
+.app button:active:not(:disabled) {
+  background: var(--pixel-blue);
+  box-shadow: none;
+  transform: translate(4px, 4px);
+}
+
+.editor button:disabled,
+.app button:disabled {
+  opacity: 0.5;
+  box-shadow: none;
+  cursor: not-allowed;
+}
+
+.editor button.active,
+.editor .palette .tool.active {
+  background: var(--pixel-red);
+  color: #ffffff;
+}
+
+.editor .palette .tool {
+  border-color: var(--pixel-ink);
+  background: #ffffff;
+  box-shadow: none;
+}
+
+.editor .palette .tool:hover:not(:disabled) {
+  background: var(--pixel-blue);
+  box-shadow: none;
+  transform: none;
+}
+
+.editor .palette .tool::after {
+  background: var(--pixel-ink);
+  color: #ffffff;
+  border: 4px solid var(--pixel-ink);
+  border-radius: 0;
+}
+
+.editor select:focus,
+.editor input:focus,
+.editor select:focus-visible,
+.editor input:focus-visible {
+  outline: none;
+  border-color: var(--pixel-red);
+  box-shadow: 4px 4px 0 var(--pixel-red);
+}
+
+/* Keyboard focus is always visible. */
+.editor :focus-visible,
+.app :focus-visible {
+  outline: 4px solid var(--pixel-blue);
+  outline-offset: 2px;
+}
+
+.app .hud,
+.app .hud-center,
+.app .hud-left,
+.app .hud-right,
+.app .subtitle {
+  color: var(--pixel-ink);
+}
+
+.app .subtitle {
+  font-family: var(--font-ui);
+}
+
+.editor .brand-clever,
+.app .brand-clever {
+  color: var(--pixel-ink);
+}
+
+.editor .brand-play,
+.app .brand-play {
+  color: var(--pixel-red);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .editor *,
+  .app * {
+    transition: none !important;
+    animation: none !important;
+  }
+}
+
+/* Menu layout (as in the reference screen): a right column, and a bottom bar with each object's name above it. */
+.palette.palette-right {
+  left: auto;
+  right: max(var(--s2), calc((100vw - 1200px) / 4));
+  transform: translateX(50%);
+}
+
+.palette.palette-bottom {
+  top: auto;
+  bottom: 98px;
+}
+
+.palette.palette-bar {
+  align-items: flex-end;
+  justify-content: space-between;
+  padding-top: 26px;
+}
+
+.bar-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--s1);
+}
+
+.bar-label {
+  font-family: var(--font-display);
+  font-size: 8px;
+  line-height: 1;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: var(--pixel-ink, #1a1c2c);
+}
+
+/* ==========================================================================
+   Editor menu theme, as in the reference screen. Editor page only.
+   Grey side columns, light grey tiles with a darker lower edge, orange and red accents.
+   Items are placed by their pixel offsets from the reference (see the Editor's menu markup).
+   ========================================================================== */
+
+/* The whole page content is at most 1440 px wide, centred; the black outside it comes from the body. */
+.editor.theme-menu {
+  position: relative;
+  width: 100%;
+  max-width: 1440px;
+  margin: 0 auto;
+  background: #000000;
+  color: #1a1a1a;
+  font-family: var(--font-ui);
+}
+
+body:has(.editor.theme-menu) {
+  background: #000000;
+}
+
+.editor.theme-menu .menu-col {
+  position: absolute;
+  top: 0;
+  bottom: 117px;
+  width: 101px;
+  background: #6a6a6a;
+  z-index: 19;
+}
+
+.editor.theme-menu .menu-left {
+  left: 0;
+}
+
+.editor.theme-menu .menu-right {
+  right: 0;
+}
+
+.editor.theme-menu .menu-btn {
+  position: absolute;
+  z-index: 20;
+  width: 51px;
+  height: 51px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  background: #d2d2d2;
+  color: #1a1a1a;
+  box-shadow: inset 0 -6px 0 #8a8a8a;
+  clip-path: none;
+  font-family: var(--font-ui);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0;
+  text-transform: none;
+  text-decoration: none;
+  transition: none;
+}
+
+.editor.theme-menu .menu-btn .ico {
+  width: 26px;
+  height: 26px;
+}
+
+.editor.theme-menu .menu-btn:hover:not(:disabled) {
+  filter: brightness(1.08);
+  background: #d2d2d2;
+  color: #1a1a1a;
+  box-shadow: inset 0 -6px 0 #8a8a8a;
+  transform: none;
+}
+
+.editor.theme-menu .menu-btn:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow: inset 0 -4px 0 #8a8a8a;
+}
+
+.editor.theme-menu .menu-btn.active {
+  background: #2e2e2e;
+  color: #e8e8e8;
+  box-shadow: inset 0 -6px 0 #111111;
+}
+
+.editor.theme-menu .menu-btn.orange {
+  background: #c8842e;
+  color: #fff0b8;
+  box-shadow: inset 0 -6px 0 #8c5a1e;
+}
+
+.editor.theme-menu .menu-btn.orange.soft {
+  background: #d9a85a;
+  box-shadow: inset 0 -6px 0 #a57a35;
+}
+
+.editor.theme-menu .menu-btn.danger {
+  background: #6e1d14;
+  color: #f0d060;
+  box-shadow: inset 0 -6px 0 #3e0e0a;
+}
+
+/* Bottom bar: light grey, 117 px tall, with a dark top rule. */
+.editor.theme-menu .palette.palette-bar {
+  position: relative;
+  width: 100%;
+  height: 117px;
+  padding: 0;
+  display: block;
+  background: #d9d9d9;
+  border: 0;
+  border-top: 3px solid #111111;
+  box-shadow: none;
+  clip-path: none;
+  overflow: visible;
+  z-index: 21;
+}
+
+.editor.theme-menu .bar-item {
+  position: absolute;
+  bottom: 19px;
+  width: 64px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+.editor.theme-menu .bar-item .menu-btn {
+  position: relative;
+  width: 64px;
+  height: 64px;
+}
+
+.editor.theme-menu .bar-label {
+  font-family: var(--font-ui);
+  font-size: 12px;
+  font-weight: 400;
+  letter-spacing: 0;
+  text-transform: none;
+  white-space: nowrap;
+  color: #2a2a2a;
+  line-height: 1;
+}
+
+.editor.theme-menu .menu-btn.layer {
+  left: 48px;
+  bottom: 30px;
+  width: 64px;
+  height: 50px;
+  background: #cfcfcf;
+  box-shadow: inset 0 -5px 0 #8f8f8f;
+  font-size: 12px;
+}
+
+.editor.theme-menu .menu-btn.play {
+  right: 0;
+  bottom: 0;
+  width: 128px;
+  height: 117px;
+  grid-auto-flow: column;
+  gap: 8px;
+  font-size: 16px;
+  box-shadow: inset 0 -8px 0 #8c5a1e;
+}
+
+.editor.theme-menu .menu-btn.play span {
+  font-family: var(--font-ui);
+}
+
+.editor.theme-menu .menu-btn:focus-visible {
+  outline: 3px solid #2e2e2e;
+  outline-offset: 2px;
+}
+
+/* Notices in the editor appear inside the canvas: centred, 20 px below the canvas's top edge (the canvas has a 12 px margin). */
+.canvas-wrap > .toast {
+  position: absolute;
+  top: 32px;
+  left: 50%;
+  right: auto;
+  bottom: auto;
+  transform: translateX(-50%);
+  z-index: 40;
+  white-space: nowrap;
 }

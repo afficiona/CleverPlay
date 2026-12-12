@@ -100,3 +100,23 @@ export function playWin() {
     osc.stop(t + 0.32);
   });
 }
+
+/** A quick bright two-note chime for picking up a coin. */
+export function playCoin() {
+  const c = audio();
+  if (!c) return;
+  const t0 = c.currentTime;
+  [988, 1319].forEach((freq, i) => {
+    const t = t0 + i * 0.06;
+    const osc = c.createOscillator();
+    const gain = c.createGain();
+    osc.type = 'square';
+    osc.frequency.value = freq;
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.exponentialRampToValueAtTime(0.12, t + 0.008);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.14);
+    osc.connect(gain).connect(c.destination);
+    osc.start(t);
+    osc.stop(t + 0.16);
+  });
+}

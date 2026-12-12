@@ -29,13 +29,17 @@ import {
   shownCell,
 } from './format';
 import { placePieces, removesOutright, type Box } from './motion';
-import { COLORS, LIFTER_H, LIFTER_PARTS, doorRect, drawAxe, drawDoor, drawSpikes, drawSpring } from './render';
+import { COLORS, LIFTER_H, LIFTER_PARTS, doorRect, drawAxe, drawCoin, drawDoor, drawSmallSpikes, drawSpikes, drawSpring } from './render';
 
+/** The editor's own background, rgb(163, 212, 232). Play keeps COLORS.background. */
+const EDITOR_BACKGROUND = 0xa3d4e8;
+/** The app's pixel font, used for labels drawn on the canvas. */
+const CANVAS_FONT = "'Press Start 2P', monospace";
 const AXE_RADIUS = 18;
 const PAN_SPEED = 12;
 const CELL_BOX = (c: Cell): Box => ({ l: c.x * TILE, t: c.y * TILE, r: c.x * TILE + TILE, b: c.y * TILE + TILE });
 // Tools that can be painted by dragging. Others are placed with one click.
-const DRAGGABLE = new Set<Tool>(['block', 'spikes', 'erase']);
+const DRAGGABLE = new Set<Tool>(['block', 'spikes', 'small-spike', 'coin', 'erase']);
 
 /** What the editor has selected, as reported to the UI. */
 /** Blocks with movement settings applied: a darker shade, so they stand out on the editor canvas. */
@@ -188,16 +192,22 @@ export class EditorScene extends Phaser.Scene {
     this.marquee = null;
     this.lastKey = null;
 
-    this.cameras.main.setBackgroundColor(COLORS.background);
+    this.cameras.main.setBackgroundColor(EDITOR_BACKGROUND);
     // Phaser's own camera bounds would fight the zoom, so they are left wide and placeCamera() does the clamping.
     this.cameras.main.setBounds(-WORLD_W * 2, -WORLD_H * 2, WORLD_W * 5, WORLD_H * 5);
     this.scale.on('resize', this.applyZoom);
     this.applyZoom();
 
-    const grid = this.add.graphics().lineStyle(1, COLORS.grid, 0.6);
+    // Canvas text uses the pixel font. Once it has loaded, redraw the labels so they don't stay in a fallback font.
+    void document.fonts.load(`12px ${CANVAS_FONT}`).then(() => {
+      if (this.sys.isActive()) this.render();
+    });
+
+    const grid = this.add.graphics().lineStyle(2, COLORS.grid, 1);
     for (let x = 0; x <= GRID_COLS; x++) grid.lineBetween(x * TILE, 0, x * TILE, WORLD_H);
     for (let y = 0; y <= GRID_ROWS; y++) grid.lineBetween(0, y * TILE, WORLD_W, y * TILE);
     this.gridGfx = grid;
+
 
     // The border around the playable area: editor-only space. Its edge marks what the player sees.
     const border = this.add.graphics().fillStyle(COLORS.player, 0.12);
@@ -205,7 +215,7 @@ export class EditorScene extends Phaser.Scene {
     border.fillRect(0, PLAY_Y + PLAY_H, WORLD_W, WORLD_H - PLAY_Y - PLAY_H);
     border.fillRect(0, PLAY_Y, PLAY_X, PLAY_H);
     border.fillRect(PLAY_X + PLAY_W, PLAY_Y, WORLD_W - PLAY_X - PLAY_W, PLAY_H);
-    border.lineStyle(2, COLORS.player, 0.7).strokeRect(PLAY_X, PLAY_Y, PLAY_W, PLAY_H);
+    border.lineStyle(2, COLORS.grid, 1).strokeRect(PLAY_X, PLAY_Y, PLAY_W, PLAY_H); // same colour and width as the grid lines
     this.borderGfx = border;
     this.objGfx = this.add.graphics();
     this.ghostGfx = this.add.graphics().setAlpha(0.4);
@@ -296,7 +306,8 @@ export class EditorScene extends Phaser.Scene {
   private applyZoom = () => {
     const cam = this.cameras.main;
     cam.setSize(this.scale.width, this.scale.height);
-    const z = this.scale.height / WORLD_H;
+    // Zoom so the whole grid fits in the canvas, in width and height.
+    const z = Math.min(this.scale.width / WORLD_W, this.scale.height / WORLD_H);
     cam.setZoom(z, z);
     this.placeCamera();
   };
@@ -943,7 +954,9 @@ export class EditorScene extends Phaser.Scene {
       const focused = group.id === focusGroup;
       const layer = focused ? focusLayer : faint ? ghost : g;
       for (const o of members) {
-        layer.fillStyle(movementOf(group) !== null ? SETTINGS_SOLID : COLORS.solid, faint && !focused ? 0.5 : 1).fillRect(o.x * TILE, o.y * TILE, TILE, TILE);
+        const alpha = faint && !focused ? 0.5 : 1;
+        layer.fillStyle(movementOf(group) !== null ? SETTINGS_SOLID : COLORS.solid, alpha).fillRect(o.x * TILE, o.y * TILE, TILE, TILE);
+        layer.lineStyle(2, COLORS.grid, alpha).strokeRect(o.x * TILE, o.y * TILE, TILE, TILE); // same border as the grid
         // The end state is drawn once for the whole group, below.
       }
       if (movementOf(group) !== null) {
@@ -962,9 +975,8 @@ export class EditorScene extends Phaser.Scene {
       this.labels.push(
         this.add
           .text(ax * TILE, ay * TILE - 20, group.name, {
-            fontFamily: 'system-ui, sans-serif',
+            fontFamily: CANVAS_FONT,
             fontSize: '12px',
-            fontStyle: 'bold',
             color: '#ffffff',
             backgroundColor: '#000000',
           })
@@ -1012,19 +1024,6 @@ export class EditorScene extends Phaser.Scene {
       for (const end of shown.ends) focusLayer.lineStyle(1, 0xffffff, 1).lineBetween(shown.from.x, shown.from.y, end.x, end.y);
     }
 
-    for (const z of this.zones) {
-      this.labels.push(
-        this.add
-          .text(z.x * TILE + 5, z.y * TILE + 3, z.name, {
-            fontFamily: 'system-ui, sans-serif',
-            fontSize: '13px',
-            fontStyle: 'bold',
-            color: '#e3001b',
-          })
-          .setDepth(6)
-          .setAlpha(faded(false)),
-      );
-    }
   }
 
   /** Where an object or block ends up when its action has run its full length. */
@@ -1088,9 +1087,16 @@ export class EditorScene extends Phaser.Scene {
     switch (o.kind) {
       case 'block':
         g.fillStyle(movementOf(o) !== null ? SETTINGS_SOLID : COLORS.solid).fillRect(x, y, TILE, TILE);
+        g.lineStyle(2, COLORS.grid).strokeRect(x, y, TILE, TILE); // same border as the grid
         break;
       case 'spikes':
         drawSpikes(g, x, y);
+        break;
+      case 'small-spike':
+        drawSmallSpikes(g, x, x + TILE, y + TILE);
+        break;
+      case 'coin':
+        drawCoin(g, x + TILE / 2, y + TILE / 2, TILE * 0.28);
         break;
       case 'spring':
         drawSpring(g, x, y);

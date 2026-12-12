@@ -1,4 +1,5 @@
 import { useEffect, useState, type MouseEvent } from 'react';
+import { Icon } from '../components/Icon';
 import { PhaserHost } from '../components/PhaserHost';
 import { bus, type GameState } from '../game/bus';
 import type { Level } from '../game/format';
@@ -36,7 +37,11 @@ export function Play({ level }: { level: Level }) {
 
   return (
     <div className="app">
-      {ready && <PhaserHost createScene={() => new PlayScene(level)} />}
+      {ready && (
+        <div className="level-area">
+          <PhaserHost createScene={() => new PlayScene(level)} />
+        </div>
+      )}
 
       <div className="hud">
         <div className="hud-left">Deaths: {state.deaths}</div>
@@ -48,10 +53,10 @@ export function Play({ level }: { level: Level }) {
         </div>
         <div className="hud-right">
           <button onMouseDown={keepFocusOff} onClick={restart}>
-            Restart
+            <Icon name="restart" />Restart
           </button>
           <button onMouseDown={keepFocusOff} onClick={backToEditor}>
-            Editor
+            <Icon name="back" />Editor
           </button>
         </div>
       </div>
@@ -62,7 +67,7 @@ export function Play({ level }: { level: Level }) {
             <h1>Level clear</h1>
             <p>Deaths: {state.deaths}</p>
             <button onMouseDown={keepFocusOff} onClick={restart}>
-              Play again
+              <Icon name="restart" />Play again
             </button>
           </div>
         </div>

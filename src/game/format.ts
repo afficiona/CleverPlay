@@ -1,11 +1,11 @@
 // Shared level format: written by the editor (User A), read by the player (User B).
 
-export const TILE = 40;
+export const TILE = 44;
 /** The playable area, in cells. The player sees and walks only here. */
-export const COLS = 75;
-export const ROWS = 18;
-/** Editor-only space around the playable area: one cell on every side. Nothing placed there is shown to the player or reached by them. */
-export const MARGIN = 1;
+export const COLS = 27;
+export const ROWS = 15;
+/** Editor-only space around the playable area. Currently none: the grid is the playable area. */
+export const MARGIN = 0;
 export const GRID_COLS = COLS + 2 * MARGIN;
 export const GRID_ROWS = ROWS + 2 * MARGIN;
 /** The whole editor grid, in world pixels. */
@@ -17,17 +17,19 @@ export const PLAY_Y = MARGIN * TILE;
 export const PLAY_W = COLS * TILE;
 export const PLAY_H = ROWS * TILE;
 export const VIEW_W = 1200;
-export const VIEW_H = 720;
+export const VIEW_H = 660;
 
-export const OBSTACLE_KINDS = ['block', 'spikes', 'axe', 'spring', 'lifter'] as const;
+export const OBSTACLE_KINDS = ['block', 'spikes', 'small-spike', 'axe', 'spring', 'lifter', 'coin'] as const;
 export type ObstacleKind = (typeof OBSTACLE_KINDS)[number];
 
 export const KIND_LABELS: Record<ObstacleKind, string> = {
-  block: 'Block',
-  spikes: 'Spikes',
-  axe: 'Spinning axe',
-  spring: 'Spring jumper',
-  lifter: 'Lifter',
+  block: 'Tile',
+  spikes: 'Spike',
+  'small-spike': 'Small spike',
+  axe: 'Sawblade',
+  spring: 'Spring',
+  lifter: 'One-way',
+  coin: 'Coin',
 };
 
 /** What an object does. Axes and springs can only move or appear. */
@@ -74,19 +76,19 @@ export interface Behaviour {
 
 /** Whether a kind collides when a level does not say. Only older levels fall back to this; new objects collide. */
 export function defaultCollides(kind: ObstacleKind): boolean {
-  return kind !== 'spikes' && kind !== 'axe';
+  return kind !== 'spikes' && kind !== 'small-spike' && kind !== 'axe' && kind !== 'coin';
 }
 
 /** Whether a kind is deadly when the level does not say. */
 export function defaultDeadly(kind: ObstacleKind): boolean {
-  return kind === 'spikes' || kind === 'axe';
+  return kind === 'spikes' || kind === 'small-spike' || kind === 'axe';
 }
 
 /** The settings a new object of this kind starts with. */
 export function newBehaviour(kind: ObstacleKind): Behaviour {
   return {
     initially: 'visible',
-    collides: true,
+    collides: kind !== 'coin', // coins are picked up by touching them, not solid
     deadly: defaultDeadly(kind),
   };
 }
