@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 
 import { Icon, type IconName } from '../components/Icon';
 import { PhaserHost } from '../components/PhaserHost';
 import { bus } from '../game/bus';
-import { PRESETS } from '../game/presets';
+import { PRESETS, type Preset } from '../game/presets';
 import {
   CELLS_DEFAULT,
   GRID_ROWS,
@@ -40,6 +40,12 @@ interface Resume {
   presetId: string | null;
   name: string;
   author: string;
+  /** The editor address the Play test started from, so the Editor button on the play page goes back to it. */
+  returnTo?: string;
+}
+/** Where the editor was when a Play test started, if a Play test is in progress. */
+export function playTestReturn(): string | null {
+  return readResume()?.returnTo ?? null;
 }
 function readResume(): Resume | null {
   try {
@@ -94,7 +100,7 @@ function loadDraft(): Layout {
   }
 }
 
-function loadSaved(): SavedLevel[] {
+export function loadSaved(): SavedLevel[] {
   try {
     const raw = JSON.parse(localStorage.getItem(SAVED_KEY) ?? localStorage.getItem(LEGACY_SAVED_KEY) ?? '[]');
     if (!Array.isArray(raw)) return [];
@@ -120,17 +126,26 @@ function persistSaved(levels: SavedLevel[]) {
 }
 
 /** User A builds a level by hand and saves, loads, or shares it. */
-export function Editor({ notice }: { notice?: string }) {
+/**
+ * /play/editor. `levelId` opens one of the user's levels (Edit); 'new' starts a blank level.
+ * `builtinId` opens a copy of a built-in level. With none of these, the working copy (draft) opens, or any Play test that was just returned from.
+ */
+export function Editor({ notice, levelId, builtinId }: { notice?: string; levelId?: string; builtinId?: string }) {
   const [saved, setSaved] = useState<SavedLevel[]>(loadSaved);
-  const [resume] = useState<Resume | null>(readResume);
+  const fresh = levelId === 'new';
+  const [opened] = useState<SavedLevel | null>(() => (levelId && !fresh ? loadSaved().find((l) => l.id === levelId) ?? null : null));
+  const [resumeRaw] = useState<Resume | null>(readResume);
+  const [builtin] = useState<Preset | null>(() => (builtinId ? PRESETS.find((p) => p.id === builtinId) ?? null : null));
+  // A return from a Play test restores the working copy, unsaved changes included.
+  const resume = resumeRaw;
   // The resume note is only for the first return to the editor.
   useEffect(() => {
     sessionStorage.removeItem(RESUME_KEY);
   }, []);
-  const [currentId, setCurrentId] = useState<string | null>(resume?.currentId ?? null);
+  const [currentId, setCurrentId] = useState<string | null>(resume ? resume.currentId : opened?.id ?? null);
   // A built-in level that is open. Saving it makes a copy, so the built-in stays unchanged.
-  const [presetId, setPresetId] = useState<string | null>(resume?.presetId ?? null);
-  const [name, setName] = useState(resume?.name ?? 'My level');
+  const [presetId, setPresetId] = useState<string | null>(resume ? resume.presetId : builtin?.id ?? null);
+  const [name, setName] = useState(resume ? resume.name : builtin?.name ?? opened?.name ?? 'My level');
   // The browser tab shows the level being edited.
   useEffect(() => {
     document.title = `${name.trim() || 'Untitled'} · CleverPlay Editor`;
@@ -138,10 +153,15 @@ export function Editor({ notice }: { notice?: string }) {
       document.title = 'CleverPlay';
     };
   }, [name]);
-  const [author, setAuthor] = useState(resume?.author ?? 'User A');
+  const [author, setAuthor] = useState(resume ? resume.author : builtin?.author ?? opened?.author ?? 'User A');
 
   // The scene is created from `initial`. Bumping `session` remounts it with a new layout.
-  const [initial, setInitial] = useState<Layout>(loadDraft);
+  // A built-in level is copied, so editing never changes the built-in itself.
+  const [initial, setInitial] = useState<Layout>(() => {
+    if (resume) return loadDraft();
+    if (builtin) return JSON.parse(JSON.stringify(builtin.layout));
+    return opened?.layout ?? (fresh ? defaultLayout() : loadDraft());
+  });
   const [session, setSession] = useState(0);
   const layoutRef = useRef<Layout>(initial);
   // Undo and redo: each change pushes the layout from before it. Changes within half a second (a drag) count as one.
@@ -161,6 +181,27 @@ export function Editor({ notice }: { notice?: string }) {
   // Short notes appear as a small toast at the bottom left, not in the footer.
   const [toast, setToast] = useState<{ text: string; id: number } | null>(null);
   const notify = (text: string) => setToast({ text, id: Date.now() });
+
+  // The name dialog: opened by Save or Danger Save, asks for the level's name, then runs that save.
+  const [nameDialog, setNameDialog] = useState<'save' | 'danger' | null>(null);
+  const [draftName, setDraftName] = useState('');
+  const [nameError, setNameError] = useState('');
+  const openNameDialog = (mode: 'save' | 'danger') => {
+    setDraftName(name);
+    setNameError('');
+    setNameDialog(mode);
+  };
+  const confirmName = () => {
+    const chosen = draftName.trim();
+    if (!chosen) {
+      setNameError('Give the level a name.');
+      return;
+    }
+    const mode = nameDialog;
+    setNameDialog(null);
+    if (mode === 'danger') void dangerSave(chosen);
+    else saveLevel(chosen);
+  };
   useEffect(() => {
     if (!toast) return;
     const timer = window.setTimeout(() => setToast(null), 2500);
@@ -328,14 +369,16 @@ export function Editor({ notice }: { notice?: string }) {
     // Copy the layout, so editing never changes the built-in preset itself.
     openLayout(JSON.parse(JSON.stringify(preset.layout)), preset.name, preset.author, null);
     setPresetId(id);
-    notify(`Loaded built-in "${preset.name}". Save to keep your own copy.`);
+    notify(`Loaded featured "${preset.name}". Save to keep your own copy.`);
   };
 
-  const saveLevel = () => {
+  // Save asks for the name first (see the name dialog), so the chosen name is passed in.
+  const saveLevel = (levelName: string = name) => {
+    setName(levelName.trim());
     if (presetId) {
       // Built-in levels are locked: saving makes a clone, and the clone needs a new name.
       const original = PRESETS.find((p) => p.id === presetId);
-      const newName = name.trim();
+      const newName = levelName.trim();
       if (!newName || PRESETS.some((p) => p.name.toLowerCase() === newName.toLowerCase())) {
         notify(`"${original?.name ?? 'This level'}" is locked. Give your copy a new name, then save.`);
         return;
@@ -351,12 +394,12 @@ export function Editor({ notice }: { notice?: string }) {
       persistSaved(next);
       setCurrentId(clone.id);
       setPresetId(null);
-      notify(`Saved a copy of "${original?.name ?? 'the built-in level'}" as "${clone.name}".`);
+      notify(`Saved a copy of "${original?.name ?? 'the featured level'}" as "${clone.name}".`);
       return;
     }
     const entry: SavedLevel = {
       id: currentId ?? String(Date.now()),
-      name: name.trim() || 'Untitled',
+      name: levelName.trim() || 'Untitled',
       author: author.trim() || 'anonymous',
       layout: layoutRef.current,
     };
@@ -365,6 +408,19 @@ export function Editor({ notice }: { notice?: string }) {
     persistSaved(next);
     setCurrentId(entry.id);
     notify(`Saved "${entry.name}".`);
+  };
+
+  // Development only: saves locally as Save does, then adds or replaces the level in the built-in list.
+  const dangerSave = async (levelName: string) => {
+    saveLevel(levelName);
+    const res = await fetch('/api/builtin-level', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: levelName.trim(), author: author.trim(), layout: layoutRef.current }),
+    });
+    const data = (await res.json().catch(() => ({}))) as { name?: string; replaced?: boolean; error?: string };
+    if (!res.ok) return notify(data.error ?? 'Danger Save failed.');
+    notify(`${data.replaced ? 'Replaced' : 'Added'} featured "${data.name}". Reload the page to see it in the list.`);
   };
 
   const deleteLevel = () => {
@@ -391,7 +447,7 @@ export function Editor({ notice }: { notice?: string }) {
   };
 
   const playTest = () => {
-    const note: Resume = { currentId, presetId, name, author };
+    const note: Resume = { currentId, presetId, name, author, returnTo: location.pathname };
     sessionStorage.setItem(RESUME_KEY, JSON.stringify(note));
     location.hash = `/play/${encodeLevel(makeLevel())}`;
   };
@@ -467,7 +523,7 @@ export function Editor({ notice }: { notice?: string }) {
 
       {/* Left column, as in the reference: back, select, marquee, undo, redo, connect, erase; trash at the bottom. */}
       <div className="menu-col menu-left" aria-hidden="true" />
-      <a className="menu-btn orange" href="/" aria-label="Back" title="Back to the start page" style={{ left: 25, top: 26 }}>
+      <a className="menu-btn orange" href="/play" aria-label="Back" title="Back to the level select" style={{ left: 25, top: 26 }}>
         <Icon name="back" />
       </a>
       {menuTool('select', { left: 25, top: 128 })}
@@ -491,14 +547,60 @@ export function Editor({ notice }: { notice?: string }) {
       <button type="button" className="menu-btn" aria-label="Palette" title="Palette" style={{ right: 47, top: 26 }}>
         <Icon name="palette" />
       </button>
-      <button type="button" className="menu-btn orange" aria-label="Save" title="Save" style={{ right: 47, bottom: 210 }} onClick={saveLevel}>
+      <button type="button" className="menu-btn orange" aria-label="Save" title="Save" style={{ right: 47, bottom: 210 }} onClick={() => openNameDialog('save')}>
         <Icon name="save" />
       </button>
+      {import.meta.env.DEV && (
+        <button type="button" className="menu-btn danger" aria-label="Danger Save" title="Danger Save: also adds this level to the featured levels" style={{ right: 47, bottom: 273 }} onClick={() => openNameDialog('danger')}>
+          <Icon name="save" />
+        </button>
+      )}
       <button type="button" className="menu-btn orange soft" aria-label="Share" title="Get challenge link" style={{ right: 47, bottom: 147 }} onClick={shareLink}>
         <Icon name="share" />
       </button>
 
       {/* Bottom bar: layer on the left, the objects centred (95.4 px apart), play on the right. */}
+      {nameDialog && (
+        <div className="name-dialog-backdrop" onMouseDown={(e) => e.target === e.currentTarget && setNameDialog(null)}>
+          <form
+            className="name-dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="name-dialog-title"
+            onSubmit={(e) => {
+              e.preventDefault();
+              confirmName();
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') setNameDialog(null);
+            }}
+          >
+            <h2 id="name-dialog-title">{nameDialog === 'danger' ? 'Danger Save' : 'Save level'}</h2>
+            <label className="name-dialog-field">
+              Level name
+              <input
+                autoFocus
+                value={draftName}
+                maxLength={40}
+                placeholder="Name your level"
+                onChange={(e) => {
+                  setDraftName(e.target.value);
+                  setNameError('');
+                }}
+              />
+            </label>
+            {nameError && <p className="name-dialog-error">{nameError}</p>}
+            <div className="name-dialog-actions">
+              <button type="button" onClick={() => setNameDialog(null)}>
+                Cancel
+              </button>
+              <button type="submit" className="primary">
+                Save
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
       <div className="palette palette-bar" aria-label="Objects">
         <button
           type="button"
@@ -507,7 +609,11 @@ export function Editor({ notice }: { notice?: string }) {
           title={`Layer ${layer}. Click to switch to layer ${layer === 1 ? 2 : 1}. Objects on the two layers can share a cell.`}
           aria-label={`Layer ${layer}, switch to layer ${layer === 1 ? 2 : 1}`}
         >
-          L{layer}
+          {/* Two stacked rectangles: the top is layer 1's colour, the bottom is layer 2's. */}
+          <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true">
+            <rect x="3" y="3" width="18" height="8" fill="#109eb7" />
+            <rect x="3" y="13" width="18" height="8" fill="#2e2e2e" />
+          </svg>
         </button>
         {BAR_TOOLS.map((t, i) => {
           const info = TOOLS.find((x) => x.tool === t);
@@ -518,7 +624,7 @@ export function Editor({ notice }: { notice?: string }) {
               <span className="bar-label">{info.label}</span>
               <button
                 type="button"
-                className={`menu-btn${tool === t ? ' active' : ''}`}
+                className={`menu-btn${tool === t ? ' active' : ''}${t === 'zone' ? ' trigger' : ''}${t === 'coin' ? ' coin' : ''}`}
                 aria-label={info.label}
                 title={info.label}
                 onClick={() => setTool(t)}

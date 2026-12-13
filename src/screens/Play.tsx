@@ -9,7 +9,7 @@ import { PlayScene } from '../game/PlayScene';
 const keepFocusOff = (e: MouseEvent) => e.preventDefault();
 
 /** User B plays a shared level. */
-export function Play({ level }: { level: Level }) {
+export function Play({ level, returnTo }: { level: Level; returnTo: string }) {
   const [ready, setReady] = useState(false);
   const [state, setState] = useState<GameState>({ deaths: 0, progress: 0, cleared: false });
   // The browser tab shows the level being played.
@@ -32,7 +32,7 @@ export function Play({ level }: { level: Level }) {
 
   const restart = () => bus.emit('restart');
   const backToEditor = () => {
-    location.assign('/editor');
+    location.assign(returnTo);
   };
 
   return (

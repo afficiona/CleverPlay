@@ -135,6 +135,8 @@ function layerField(o: Obstacle): { layer?: 2 } {
   return layerOf(o) === 2 ? { layer: 2 } : {};
 }
 
+const TRIGGER_BOLT = 'trigger-bolt';
+
 export class EditorScene extends Phaser.Scene {
   private readonly initial: Layout;
   private readonly initialTool: Tool;
@@ -168,13 +170,18 @@ export class EditorScene extends Phaser.Scene {
   private borderGfx!: Phaser.GameObjects.Graphics;
   // The selected object or group, and its connections: drawn at full strength while everything else fades.
   private focusGfx!: Phaser.GameObjects.Graphics;
-  private labels: Phaser.GameObjects.Text[] = [];
+  private labels: Phaser.GameObjects.GameObject[] = [];
   private cursorKeys!: Phaser.Types.Input.Keyboard.CursorKeys;
 
   constructor(initial: Layout, initialTool: Tool) {
     super('editor');
     this.initial = initial;
     this.initialTool = initialTool;
+  }
+
+  preload() {
+    // The trigger's bolt, the same icon as the Trigger button, in brand yellow.
+    this.load.svg(TRIGGER_BOLT, '/trigger-bolt.svg', { width: 24, height: 24 });
   }
 
   create() {
@@ -924,6 +931,9 @@ export class EditorScene extends Phaser.Scene {
     for (const z of this.zones) {
       g.fillStyle(COLORS.player, 0.08).fillRect(z.x * TILE, z.y * TILE, z.w * TILE, z.h * TILE);
       g.lineStyle(2, COLORS.player, 0.5).strokeRect(z.x * TILE, z.y * TILE, z.w * TILE, z.h * TILE);
+      // The bolt sits in the trigger's first cell (top left).
+      const bolt = this.add.image(z.x * TILE + TILE / 2, z.y * TILE + TILE / 2, TRIGGER_BOLT).setDisplaySize(TILE * 0.6, TILE * 0.6);
+      this.labels.push(bolt);
     }
 
     // Objects: drawn as they start. Hidden or acting ones are faint, with their end state beside them.
@@ -1102,8 +1112,8 @@ export class EditorScene extends Phaser.Scene {
         drawSpring(g, x, y);
         break;
       case 'lifter': {
-        const top = y + TILE / 2 - LIFTER_H / 2;
-        for (const p of LIFTER_PARTS) g.fillStyle(COLORS.secondary).fillRect(x + p.ox, top, p.w, LIFTER_H);
+        // One way: sits on the top edge of its cell.
+        for (const p of LIFTER_PARTS) g.fillStyle(COLORS.secondary).fillRect(x + p.ox, y, p.w, LIFTER_H);
         break;
       }
       case 'axe':

@@ -29,7 +29,7 @@ export const GRAVITY = 1400;
 const HERO_SCREEN_FRACTION = 0.3;
 
 /** The character's jump clears this many cells. */
-const JUMP_CELLS = 1;
+const JUMP_CELLS = 1.3;
 const WALK_SPEED = 260; // px/s on the ground
 const AIR_SPEED = 260;  // px/s sideways in the air
 /** A spring launches the character this many cells high. */
@@ -431,7 +431,8 @@ export class PlayScene extends Phaser.Scene {
         thing.pieces.push(solid({ l, t, r, b }, COLORS.solid));
         break;
       case 'lifter': {
-        const originTop = t + TILE / 2 - LIFTER_H / 2;
+        // One way: sits on the top edge of its cell.
+        const originTop = t;
         for (const p of LIFTER_PARTS) {
           thing.pieces.push(solid({ l: l + p.ox, t: originTop, r: l + p.ox + p.w, b: originTop + LIFTER_H }, COLORS.secondary));
         }
@@ -537,9 +538,15 @@ export class PlayScene extends Phaser.Scene {
       if (piece.hazard) {
         setBodyOn(piece.hazard, on);
         if (!piece.spinner) {
-          // A solid's danger zone reaches a little past its box, so touching it counts.
+          // A solid's danger zone reaches a little past its box, so touching it counts. It does not reach into a
+          // neighbouring block or platform, or the character standing on that neighbour would be caught.
           const pad = piece.rect ? TOUCH_PX : 0;
-          setBox(piece.hazard as Phaser.GameObjects.Zone, box.l - pad, box.t - pad, box.r - box.l + 2 * pad, box.b - box.t + 2 * pad);
+          const ext = this.touchSides(box);
+          const l = box.l - (ext.l ? pad : 0);
+          const t = box.t - (ext.t ? pad : 0);
+          const r = box.r + (ext.r ? pad : 0);
+          const b = box.b + (ext.b ? pad : 0);
+          setBox(piece.hazard as Phaser.GameObjects.Zone, l, t, r - l, b - t);
         }
       }
 
@@ -748,6 +755,24 @@ export class PlayScene extends Phaser.Scene {
       if (Math.abs(b.bottom - e.t) <= 3 && b.right > e.l && b.left < e.r) return c;
     }
     return null;
+  }
+
+  /**
+   * Which sides of a box the danger zone reaches past by TOUCH_PX. A side is left out when a solid body touches it now,
+   * so the character standing on a neighbouring solid is not caught. Checked where things are now, so moving
+   * blocks count where they are.
+   */
+  private touchSides(box: Box): { l: boolean; r: boolean; t: boolean; b: boolean } {
+    const w = box.r - box.l;
+    const h = box.b - box.t;
+    const blocked = (probe: Phaser.Geom.Rectangle) =>
+      this.solidRects.some((r) => (r.body as Phaser.Physics.Arcade.Body | null)?.enable && Phaser.Geom.Rectangle.Overlaps(probe, r.getBounds()));
+    return {
+      l: !blocked(new Phaser.Geom.Rectangle(box.l - 1, box.t + 1, 1, h - 2)),
+      r: !blocked(new Phaser.Geom.Rectangle(box.r, box.t + 1, 1, h - 2)),
+      t: !blocked(new Phaser.Geom.Rectangle(box.l + 1, box.t - 1, w - 2, 1)),
+      b: !blocked(new Phaser.Geom.Rectangle(box.l + 1, box.b, w - 2, 1)),
+    };
   }
 
   private createPlayer() {
